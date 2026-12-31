@@ -62,9 +62,9 @@ function create(ctx,link,stats){
         const dispatch=Math.max(now,link.next||0);
         const list=keys(),boost=list.includes('boost');
         // One queued read for the five diagnostic dials. Fall back on any mismatch.
-        const grouped=link.readMany&&boost&&list.length===5&&
+        const secondary=link.readMany&&
           ['lambda','rail','throttle','iat'].every(k=>list.includes(k));
-        if(grouped&&dispatch>=batchAt){
+        if(secondary&&boost&&list.length===5&&dispatch>=batchAt){
           let raw,why='';
           try{raw=await link.readMany(18,batch.ids,350);}
           catch(e){why=String(e.message||e);}
@@ -109,7 +109,7 @@ function create(ctx,link,stats){
         const key=requests[0],pressure=key==='charge'||key==='baro',cfg=useDid[key]?alternative[key]:defs[key];
         // Try the four standard channels separately from BMW pressure identifiers.
         // One shared queue, no extra concurrent requests. Keep the singles as fallback.
-        if(grouped&&!pressure&&dispatch>=nextSecondary){
+        if(secondary&&['lambda','rail','throttle','iat'].includes(key)&&dispatch>=nextSecondary){
           let raw,reason='';
           try{raw=await link.readMany(18,batch.secondaryIds,350);}
           catch(e){reason=String(e.message||e);}
@@ -118,7 +118,7 @@ function create(ctx,link,stats){
           if(values){
             note('secondary','',end-dispatch);
             for(const name of Object.keys(values)){
-              seen[name]=end;due[name]=end+(intervals[name]||120);
+              seen[name]=end;due[name]=boost?end+(intervals[name]||120):dispatch+100;
               misses[name]=failed[name]=0;triedOther[name]=false;
               emit(name,values[name]);
             }
@@ -170,6 +170,7 @@ function create(ctx,link,stats){
             // A single lost sample must not force a two-second pressure outage.
             due[key]=t+Math.min(6000,150*Math.pow(2,Math.min(6,failed[key]-1)));
             triedOther[key]=false;
+            if(!pressure&&failed[key]>=3&&unsupported)due[key]=t+30000;
           }
         }else{
           if(misses[key]||triedOther[key]||failed[key])

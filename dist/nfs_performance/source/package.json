@@ -1,6 +1,6 @@
 {
   "name": "nfs_performance",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "description": "ID8 read-only monitor with eight black and orange configurable NFS Performance dials.",
   "main": "javascript/app.js",
   "private": false,

@@ -11,7 +11,7 @@ for(let n=0;n<sample.length;n++)assert.strictEqual(decode(sample.slice(0,n)),nul
 for(const i of [1,5,9,15,19,22]){const bad=sample.slice();bad[i]=0;assert.strictEqual(decode(bad),null);}
 const s=session(),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 for(let i=0;i<20;i++)s.note('test'+i,'no reply',i*128);
-const q=qrLogSheet({app:'nfs_performance',version:'0.1.13',text:s.text});
+const q=qrLogSheet({app:'nfs_performance',version:'0.1.14',text:s.text});
 assert.strictEqual(q.contents().length,1);
 s.clear();assert(!s.text().includes('test'));assert(!session().text().includes('test'));
 const log={warn:()=>{},info:()=>{},error:()=>{}};

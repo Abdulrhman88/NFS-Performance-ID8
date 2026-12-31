@@ -1,8 +1,8 @@
 'use strict';
 // RAM only. Keep a compact report even if the normal rotating app log is full.
 function session(){
-  let rows,start;
-  function clear(){rows=Object.create(null);start=Date.now();}
+  let rows,start,samples;
+  function clear(){rows=Object.create(null);samples=Object.create(null);start=Date.now();}
   clear();
   function note(key,reason,ms){
     const x=rows[key]||(rows[key]={ok:0,fail:0,worst:0,reason:''});
@@ -13,12 +13,18 @@ function session(){
     }else x.ok++;
     x.worst=Math.max(x.worst,ms);
   }
+  function sample(key){
+    const now=Date.now(),a=samples[key]||(samples[key]={n:0,first:now,last:now,max:0});
+    a.max=Math.max(a.max,now-a.last);a.last=now;a.n++;
+  }
   function text(){
     return ['BMW internal since '+new Date(start).toISOString(),'key ok fail max_ms last_error'].concat(
       Object.keys(rows).map(k=>{const x=rows[k];return [k,x.ok,x.fail,x.worst,x.reason].join(' ');})
-    ).join('\n');
+    ).concat(['signal count avg_gap_ms max_gap_ms'],Object.keys(samples).map(k=>{
+      const a=samples[k];return [k,a.n,a.n>1?Math.round((a.last-a.first)/(a.n-1)):'-',a.max].join(' ');
+    })).join('\n');
   }
-  return {note,clear,text};
+  return {note,clear,text,sample};
 }
 // Same F4xx quantities as the individual fallback reads. Only accept complete ordered replies.
 const ids=[0x4205,0x4201,0xf434,0xf423,0xf411,0xf40f];

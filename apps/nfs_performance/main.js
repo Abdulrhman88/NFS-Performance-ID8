@@ -1,6 +1,8 @@
 'use strict';
 const mgu = require('./kit/mgu');
 
+const sport=require('./sport');
+const gauges=require('./kit/gauges');
 const enet = require('./enet');
 const { listSheet } = require('./kit/sheet');
 const SPEED_IF='de.bmw.infotainment.vehicle.Vehicle2', ENGINE_IF='de.bmw.infotainment.vehicle.CDS';
@@ -38,10 +40,12 @@ function render(ctx,state) {
     cv.arc(cx,cy,94,96,-132,132,'#a8b6c4');
     cv.arc(cx,cy,75,90,-132,132,TRACK);
     cv.arc(cx,cy,84,90,-132,132,'#455566');
+    if(stale||!valid(v))gauges.smooth('nfs/'+i+'/'+key,null);
     if(valid(v)){
       const low=state.internal&&key==='boost'?0:c.min;
       const high=state.internal&&key==='boost'?35:c.max;
-      const a=-132+264*Math.max(0,Math.min(1,(v-low)/(high-low)));
+      const shown=stale?v:gauges.smooth('nfs/'+i+'/'+key,v);
+      const a=-132+264*Math.max(0,Math.min(1,(shown-low)/(high-low)));
       if(a>-131.9)cv.arc(cx,cy,75,90,-132,a,accent);
       const t=dialPoint(cx,cy,71,a),u=dialPoint(cx,cy,100,a);
       cv.line(t[0],t[1],u[0],u[1],4,TEXT);
@@ -54,7 +58,7 @@ function render(ctx,state) {
     cv.text(c.unit,cx,cy+36,20,MUTED,center);
     cv.text(number(key,p&&p.min),cx-64,cy+84,22,TEXT,center);
     cv.text(number(key,p&&p.max),cx+64,cy+84,22,TEXT,center);
-    const label=({boost:state.internal?'Turbo PSI (DME)':'Boost (MAP)',lambda:'Lambda B1S1',iat:'Intake air',rail:'Fuel rail',coolant:'Coolant',oil:'Oil temp',rpm:'Engine RPM',throttle:'Throttle',map:'MAP',baro:'Barometer',speed:'Speed',volt:'ECU voltage'})[key]||c.label;
+    const label=({boost:state.internal?(state.fes?'Turbo PSI (FES)':'Turbo PSI (DME)'):'Boost (MAP)',lambda:'Lambda B1S1',iat:'Intake air',rail:'Fuel rail',coolant:'Coolant',oil:'Oil temp',rpm:'Engine RPM',throttle:'Throttle',map:'MAP',baro:'Barometer',speed:'Speed',volt:'ECU voltage'})[key]||c.label;
     cv.text(label,cx,cy+111,23,TEXT,{align:'center',font:'bold'});
     if(stale||!valid(v))cv.text(stale?'STALE '+stale+'s':state.unavailable[key]?'UNSUPPORTED':(state.internal&&key==='boost'&&(state.baroError||state.chargeError))||state.waiting||'NO DATA',cx,cy-36,16,AMBER,center);
   }
@@ -82,15 +86,17 @@ mgu.run({
       },Math.max(0,50-(Date.now()-lastDraw)));
     }
     function measurement(s,key,value){
+      if(key!=='speed'&&valid(value)&&state.internal)stats.sample(key==='boost'?'FES':key);
       s.native[key]={value,at:Date.now()};
       if(key!=='speed'&&valid(value))wakeDisplay();
     }
     function current(s,key){
-      const x=s&&s.native[key];return x&&Date.now()-x.at<=FRESH&&valid(x.value)?x.value:null;
+      const x=s&&s.native[key],age=x?Date.now()-x.at:Infinity;
+      return x&&age>=0&&age<=(key==='boost'?sport.freshMs:FRESH)&&valid(x.value)?x.value:null;
     }
     function safe(s){return s===session&&active&&!blocked&&visible&&s.speedWatch&&s.speedWatch.available===true&&valid(current(s,'speed'));}
     function subscribe(s,iface,handlers,kind){
-      ctx.signals.watch(iface,'1',handlers,ctx.log,{pollMs:400}).then(w=>{
+      ctx.signals.watch(iface,'1',handlers,ctx.log,kind==='fes'?undefined:{pollMs:kind==='units'?10000:400}).then(w=>{
         if(s!==session||!active){if(w.shutdown)w.shutdown();return;}
         s.watches.push(w);if(kind==='speed'){s.speedWatch=w;if(w.error)retrySpeed();}
       }).catch(e=>{if(s===session&&active&&kind==='speed')retrySpeed();});
@@ -113,6 +119,7 @@ mgu.run({
       disconnect(session);state.waiting='WAIT BMW';
       if(session){
         session.diagnostic={};
+        session.sport.reset();delete session.native.boost;
         for(const key of selected())showLast(session,key,Date.now());
       }
       state.monitoring=false;state.status='Waiting for BMW speed signal';
@@ -124,10 +131,13 @@ mgu.run({
       active=true;next=0;state.waiting='WAIT BMW';state.unavailable={};
       const s=session={last,link:{},native:{},diagnostic:{},rejected:{},watches:[],speedWatch:null,started:Date.now(),mode:null,reason:'',delayed:{},retryAt:0,retries:0,lastSample:0};
       state.internal=ctx.settings.get('source')==='dme';
+      s.preference=state.internal?(ctx.settings.get('boostSource')||'auto'):'dme';
+      state.fes=state.internal&&s.preference==='fes';
+      s.sport=sport.tracker();
       if(state.internal){
         s.mode='dme';state.baroError=state.chargeError=null;
         if(!dme)dme=require('./dme').create(ctx,null,stats);
-        dme.start(()=>safe(s),()=>selected().filter(k=>k!=='speed'&&!valid(current(s,k))),
+        dme.start(()=>safe(s),()=>selected().filter(k=>k!=='speed'&&!(k==='boost'&&s.preference==='fes')&&!valid(current(s,k))),
           (key,value)=>record(s,key,{value}),
           (key,error)=>{if(session===s)state[key+'Error']=error;});
       }
@@ -146,6 +156,20 @@ mgu.run({
           measurement(s,'oil',scaled(v&&v.temperatureEngineOilDrive,255,1,-48,-48,200));
         }}
       },'engine');
+      if(state.internal&&s.preference!=='dme'){
+        subscribe(s,'de.bmw.infotainment.vehicle.Vehicle',{statusNewCurrentUnitsStatusExt:v=>{
+          if(s!==session)return;
+          if(s.sport.setUnit(v&&v.unitOfMeasurementAirPressure))delete s.native.boost;
+        }},'units');
+        subscribe(s,'de.bmw.infotainment.drivingexcitement.FES',{statusSwitchDriveDynamicSport2:v=>{
+          if(s!==session||!safe(s))return;
+          const psi=s.sport.sample(v&&v.displayBoostPressure,Date.now());
+          if(!valid(psi)){delete s.native.boost;return;}
+          if(!valid(current(s,'boost')))delete s.diagnostic.boost;
+          measurement(s,'boost',psi);
+          if(selected().includes('boost'))peak('boost',psi);
+        }},'fes');
+      }
     }
     ctx.ui.onClick('BTN_START',()=>{
       if(blocked)return;
@@ -156,7 +180,7 @@ mgu.run({
     ctx.ui.onClick('BTN_CLEAR',()=>{if(session&&current(session,'speed')!==0)return;state.peaks={};state.history={};});
     if(ctx.ui.onVisible)ctx.ui.onVisible((name,on)=>{if(name==='MAIN'){visible=on;if(!on&&wanted)stop('Paused while hidden');else if(on)restartAt=0;}});
     if(ctx.onPanic)ctx.onPanic(on=>{blocked=on;if(on){wanted=false;stop('Stop all is active.');}});
-    if(ctx.settings.onChange)ctx.settings.onChange(k=>{if(k==='host'||k==='source'){stop('Adapter changed');reset();restartAt=0;}});
+    if(ctx.settings.onChange)ctx.settings.onChange(k=>{if(k==='host'||k==='source'||k==='boostSource'){stop('Adapter changed');reset();restartAt=0;}});
     if(ctx.onTap)ctx.onTap((x,y)=>{
       if(!session||!safe(session)||current(session,'speed')!==0)return;
       if(x<18||x>=1594||y<62||y>=518)return;
@@ -182,7 +206,9 @@ mgu.run({
     }
     function record(s,key,r){
       if(s!==session||!safe(s)||key==='probe')return;
+      if(key==='boost'&&valid(current(s,'boost')))return;
       const value=r&&r.value;
+      if(state.internal&&valid(value))stats.sample(key==='boost'?'DME':key);
       if(valid(value)){s.diagnostic[key]={value,at:Date.now()};delete s.rejected[key];delete s.delayed[key];
         if(state.internal&&key==='boost')peak(key,value);
         if(state.internal)wakeDisplay();
@@ -212,6 +238,11 @@ mgu.run({
       const sample=now-s.lastSample>=200;
       for(const key of keys){
         const local=current(s,key), r=s.diagnostic[key];
+        if(key==='boost'&&state.internal){
+          const useSport=valid(local)||s.preference==='fes';
+          if(useSport!==state.fes)DEFAULT.forEach((_,i)=>gauges.smooth('nfs/'+i+'/boost',null));
+          state.fes=useSport;
+        }
         let v=null;delete state.stale[key];
         if(valid(local)){v=local;nativeCount++;}
         else if(r&&valid(r.value)&&now-r.at<=HOLD&&!s.rejected[key]){
@@ -293,7 +324,7 @@ mgu.run({
       }
       finally{busy=false;if(token===mine)token=null;}
     }
-    displayLoop=ctx.loop('MAIN',8,()=>{
+    displayLoop=ctx.loop('MAIN',10,()=>{
       if(!active&&wanted&&!blocked&&visible&&!busy&&Date.now()>=restartAt)begin();
       if(!active&&wanted&&visible)for(const key of selected())showLast({last,rejected:{}},key,Date.now());
       if(active&&session&&!safe(session)){

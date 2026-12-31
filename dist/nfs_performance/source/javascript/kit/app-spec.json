@@ -1,7 +1,7 @@
 {
  "id": "nfs_performance",
  "title": "NFS Performance",
- "version": "0.1.13",
+ "version": "0.1.14",
  "screens": [
   {
    "name": "MAIN",
@@ -37,6 +37,26 @@
     [
      "dme",
      "BMW internal (test)"
+    ]
+   ]
+  },
+  {
+   "key": "boostSource",
+   "type": "choice",
+   "label": "BMW internal boost",
+   "default": "auto",
+   "options": [
+    [
+     "auto",
+     "Auto (Sport first)"
+    ],
+    [
+     "fes",
+     "Sport display only"
+    ],
+    [
+     "dme",
+     "DME only"
     ]
    ]
   },
