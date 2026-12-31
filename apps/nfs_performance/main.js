@@ -72,7 +72,19 @@ mgu.run({
       if(token){token.stopped=true;if(token.close)token.close();}
       if(s&&s.link.client){s.link.client.close();s.link.client=null;}
     }
-    function measurement(s,key,value){s.native[key]={value,at:Date.now()};}
+    // Coalesce samples that arrive in one burst. Don't lose a refresh between frames.
+    let drawTimer=null;
+    function wakeDisplay(){
+      if(!displayLoop||!displayLoop.kick||drawTimer!==null||!active||!visible)return;
+      drawTimer=setTimeout(()=>{
+        drawTimer=null;
+        if(active&&visible&&!blocked)displayLoop.kick();
+      },Math.max(0,50-(Date.now()-lastDraw)));
+    }
+    function measurement(s,key,value){
+      s.native[key]={value,at:Date.now()};
+      if(key!=='speed'&&valid(value))wakeDisplay();
+    }
     function current(s,key){
       const x=s&&s.native[key];return x&&Date.now()-x.at<=FRESH&&valid(x.value)?x.value:null;
     }
@@ -88,6 +100,7 @@ mgu.run({
       stop('Waiting for BMW speed signal');
     }
     function stop(msg) {
+      clearTimeout(drawTimer);drawTimer=null;
       if(dme)dme.stop();
       disconnect(session);
       active=false;
@@ -171,11 +184,8 @@ mgu.run({
       if(s!==session||!safe(s)||key==='probe')return;
       const value=r&&r.value;
       if(valid(value)){s.diagnostic[key]={value,at:Date.now()};delete s.rejected[key];delete s.delayed[key];
-        if(state.internal&&key==='boost'){
-          peak(key,value);
-          // Wake the visible loop on pressure samples without queuing extra frames.
-          if(displayLoop&&displayLoop.kick&&Date.now()-lastDraw>=60)displayLoop.kick();
-        }
+        if(state.internal&&key==='boost')peak(key,value);
+        if(state.internal)wakeDisplay();
       }
       else if(r&&r.error){
         // A definitive rejection is not retried; temporary failure is isolated.
@@ -299,7 +309,7 @@ mgu.run({
         refresh(session);
         if(!state.internal&&!busy&&Date.now()>=next&&Date.now()>=session.retryAt)poll();
       }
-      lastDraw=Date.now();
+      clearTimeout(drawTimer);drawTimer=null;lastDraw=Date.now();
       return render(ctx,state);
     });
   }

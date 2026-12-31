@@ -1,0 +1,514 @@
+{
+ "id": "nfs_performance",
+ "title": "NFS Performance",
+ "version": "0.1.13",
+ "screens": [
+  {
+   "name": "MAIN",
+   "kind": "canvas",
+   "title": "NFS Performance",
+   "buttons": [
+    [
+     "BTN_START",
+     "Start / Stop"
+    ],
+    [
+     "BTN_CLEAR",
+     "Clear peaks"
+    ],
+    [
+     "BTN_SETTINGS",
+     "Parameters"
+    ]
+   ]
+  }
+ ],
+ "settings": [
+  {
+   "key": "source",
+   "type": "choice",
+   "label": "Telemetry source",
+   "default": "enet",
+   "options": [
+    [
+     "enet",
+     "ENET (MAP)"
+    ],
+    [
+     "dme",
+     "BMW internal (test)"
+    ]
+   ]
+  },
+  {
+   "key": "host",
+   "label": "Adapter IP (verify on Wi-Fi)",
+   "type": "choice",
+   "default": "192.168.4.1",
+   "options": [
+    [
+     "192.168.4.1",
+     "192.168.4.1"
+    ],
+    [
+     "192.168.100.1",
+     "192.168.100.1"
+    ]
+   ]
+  },
+  {
+   "key": "slot0",
+   "label": "Gauge 1",
+   "type": "choice",
+   "default": "boost",
+   "options": [
+    [
+     "boost",
+     "Boost (MAP - baro)"
+    ],
+    [
+     "lambda",
+     "Lambda B1S1"
+    ],
+    [
+     "iat",
+     "Intake air"
+    ],
+    [
+     "rail",
+     "Fuel rail"
+    ],
+    [
+     "coolant",
+     "Coolant"
+    ],
+    [
+     "oil",
+     "Oil temperature"
+    ],
+    [
+     "rpm",
+     "Engine speed"
+    ],
+    [
+     "throttle",
+     "Throttle"
+    ],
+    [
+     "map",
+     "Manifold absolute"
+    ],
+    [
+     "baro",
+     "Ambient pressure"
+    ],
+    [
+     "speed",
+     "Vehicle speed"
+    ],
+    [
+     "volt",
+     "ECU voltage"
+    ]
+   ]
+  },
+  {
+   "key": "slot1",
+   "label": "Gauge 2",
+   "type": "choice",
+   "default": "lambda",
+   "options": [
+    [
+     "boost",
+     "Boost (MAP - baro)"
+    ],
+    [
+     "lambda",
+     "Lambda B1S1"
+    ],
+    [
+     "iat",
+     "Intake air"
+    ],
+    [
+     "rail",
+     "Fuel rail"
+    ],
+    [
+     "coolant",
+     "Coolant"
+    ],
+    [
+     "oil",
+     "Oil temperature"
+    ],
+    [
+     "rpm",
+     "Engine speed"
+    ],
+    [
+     "throttle",
+     "Throttle"
+    ],
+    [
+     "map",
+     "Manifold absolute"
+    ],
+    [
+     "baro",
+     "Ambient pressure"
+    ],
+    [
+     "speed",
+     "Vehicle speed"
+    ],
+    [
+     "volt",
+     "ECU voltage"
+    ]
+   ]
+  },
+  {
+   "key": "slot2",
+   "label": "Gauge 3",
+   "type": "choice",
+   "default": "iat",
+   "options": [
+    [
+     "boost",
+     "Boost (MAP - baro)"
+    ],
+    [
+     "lambda",
+     "Lambda B1S1"
+    ],
+    [
+     "iat",
+     "Intake air"
+    ],
+    [
+     "rail",
+     "Fuel rail"
+    ],
+    [
+     "coolant",
+     "Coolant"
+    ],
+    [
+     "oil",
+     "Oil temperature"
+    ],
+    [
+     "rpm",
+     "Engine speed"
+    ],
+    [
+     "throttle",
+     "Throttle"
+    ],
+    [
+     "map",
+     "Manifold absolute"
+    ],
+    [
+     "baro",
+     "Ambient pressure"
+    ],
+    [
+     "speed",
+     "Vehicle speed"
+    ],
+    [
+     "volt",
+     "ECU voltage"
+    ]
+   ]
+  },
+  {
+   "key": "slot3",
+   "label": "Gauge 4",
+   "type": "choice",
+   "default": "rail",
+   "options": [
+    [
+     "boost",
+     "Boost (MAP - baro)"
+    ],
+    [
+     "lambda",
+     "Lambda B1S1"
+    ],
+    [
+     "iat",
+     "Intake air"
+    ],
+    [
+     "rail",
+     "Fuel rail"
+    ],
+    [
+     "coolant",
+     "Coolant"
+    ],
+    [
+     "oil",
+     "Oil temperature"
+    ],
+    [
+     "rpm",
+     "Engine speed"
+    ],
+    [
+     "throttle",
+     "Throttle"
+    ],
+    [
+     "map",
+     "Manifold absolute"
+    ],
+    [
+     "baro",
+     "Ambient pressure"
+    ],
+    [
+     "speed",
+     "Vehicle speed"
+    ],
+    [
+     "volt",
+     "ECU voltage"
+    ]
+   ]
+  },
+  {
+   "key": "slot4",
+   "label": "Gauge 5",
+   "type": "choice",
+   "default": "coolant",
+   "options": [
+    [
+     "boost",
+     "Boost (MAP - baro)"
+    ],
+    [
+     "lambda",
+     "Lambda B1S1"
+    ],
+    [
+     "iat",
+     "Intake air"
+    ],
+    [
+     "rail",
+     "Fuel rail"
+    ],
+    [
+     "coolant",
+     "Coolant"
+    ],
+    [
+     "oil",
+     "Oil temperature"
+    ],
+    [
+     "rpm",
+     "Engine speed"
+    ],
+    [
+     "throttle",
+     "Throttle"
+    ],
+    [
+     "map",
+     "Manifold absolute"
+    ],
+    [
+     "baro",
+     "Ambient pressure"
+    ],
+    [
+     "speed",
+     "Vehicle speed"
+    ],
+    [
+     "volt",
+     "ECU voltage"
+    ]
+   ]
+  },
+  {
+   "key": "slot5",
+   "label": "Gauge 6",
+   "type": "choice",
+   "default": "oil",
+   "options": [
+    [
+     "boost",
+     "Boost (MAP - baro)"
+    ],
+    [
+     "lambda",
+     "Lambda B1S1"
+    ],
+    [
+     "iat",
+     "Intake air"
+    ],
+    [
+     "rail",
+     "Fuel rail"
+    ],
+    [
+     "coolant",
+     "Coolant"
+    ],
+    [
+     "oil",
+     "Oil temperature"
+    ],
+    [
+     "rpm",
+     "Engine speed"
+    ],
+    [
+     "throttle",
+     "Throttle"
+    ],
+    [
+     "map",
+     "Manifold absolute"
+    ],
+    [
+     "baro",
+     "Ambient pressure"
+    ],
+    [
+     "speed",
+     "Vehicle speed"
+    ],
+    [
+     "volt",
+     "ECU voltage"
+    ]
+   ]
+  },
+  {
+   "key": "slot6",
+   "label": "Gauge 7",
+   "type": "choice",
+   "default": "rpm",
+   "options": [
+    [
+     "boost",
+     "Boost (MAP - baro)"
+    ],
+    [
+     "lambda",
+     "Lambda B1S1"
+    ],
+    [
+     "iat",
+     "Intake air"
+    ],
+    [
+     "rail",
+     "Fuel rail"
+    ],
+    [
+     "coolant",
+     "Coolant"
+    ],
+    [
+     "oil",
+     "Oil temperature"
+    ],
+    [
+     "rpm",
+     "Engine speed"
+    ],
+    [
+     "throttle",
+     "Throttle"
+    ],
+    [
+     "map",
+     "Manifold absolute"
+    ],
+    [
+     "baro",
+     "Ambient pressure"
+    ],
+    [
+     "speed",
+     "Vehicle speed"
+    ],
+    [
+     "volt",
+     "ECU voltage"
+    ]
+   ]
+  },
+  {
+   "key": "slot7",
+   "label": "Gauge 8",
+   "type": "choice",
+   "default": "throttle",
+   "options": [
+    [
+     "boost",
+     "Boost (MAP - baro)"
+    ],
+    [
+     "lambda",
+     "Lambda B1S1"
+    ],
+    [
+     "iat",
+     "Intake air"
+    ],
+    [
+     "rail",
+     "Fuel rail"
+    ],
+    [
+     "coolant",
+     "Coolant"
+    ],
+    [
+     "oil",
+     "Oil temperature"
+    ],
+    [
+     "rpm",
+     "Engine speed"
+    ],
+    [
+     "throttle",
+     "Throttle"
+    ],
+    [
+     "map",
+     "Manifold absolute"
+    ],
+    [
+     "baro",
+     "Ambient pressure"
+    ],
+    [
+     "speed",
+     "Vehicle speed"
+    ],
+    [
+     "volt",
+     "ECU voltage"
+    ]
+   ]
+  }
+ ],
+ "config": null,
+ "startWidget": null,
+ "stateIds": {
+  "MAIN": 1,
+  "SETTINGS": 10
+ }
+}

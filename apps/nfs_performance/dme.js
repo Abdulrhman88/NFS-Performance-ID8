@@ -45,6 +45,7 @@ function create(ctx,link,stats){
     const gen=generation,due={},seen={},failed={};
     let baro=null,previous=null;
     const seenGood={},useDid={},triedOther={},misses={};
+    let nextSecondary=0,slowUntil=0;
     let busyDelay=0,batchAt=0,batchFailures=0,success=false;
     const valid=()=>generation===gen&&allowed();
     function again(ms){if(generation===gen)timer=setTimeout(step,ms);}
@@ -100,12 +101,35 @@ function create(ctx,link,stats){
         if(!requests.length)return again(boost&&baro&&due.charge>now?Math.min(25,due.charge-now):25);
         // Alternate pressure with the oldest waiting channel, even on slow links.
         const i=requests.indexOf('charge');
-        if(i>=0&&requests.length>1&&!triedOther.charge&&!failed.charge){
+        if(dispatch>=slowUntil&&i>=0&&requests.length>1&&!triedOther.charge&&!failed.charge){
           requests.splice(i,1);
           if(previous==='charge')requests.push('charge');
           else requests.unshift('charge');
         }
         const key=requests[0],pressure=key==='charge'||key==='baro',cfg=useDid[key]?alternative[key]:defs[key];
+        // Try the four standard channels separately from BMW pressure identifiers.
+        // One shared queue, no extra concurrent requests. Keep the singles as fallback.
+        if(grouped&&!pressure&&dispatch>=nextSecondary){
+          let raw,reason='';
+          try{raw=await link.readMany(18,batch.secondaryIds,350);}
+          catch(e){reason=String(e.message||e);}
+          if(!valid())return again(100);
+          const end=Date.now(),values=batch.decode(raw,true);
+          if(values){
+            note('secondary','',end-dispatch);
+            for(const name of Object.keys(values)){
+              seen[name]=end;due[name]=end+(intervals[name]||120);
+              misses[name]=failed[name]=0;triedOther[name]=false;
+              emit(name,values[name]);
+            }
+            previous='secondary';
+            return again(0);
+          }
+          reason=reason||(!raw?'no reply':raw[0]===127?'NRC '+raw[2].toString(16):'layout');
+          note('secondary',reason,end-dispatch);
+          nextSecondary=/NRC (11|12|31)|layout/.test(reason)?Infinity:end+30000;
+          return again(0);
+        }
         previous=key;
         let value=null,why='';
         try{
@@ -122,6 +146,8 @@ function create(ctx,link,stats){
 
         if(!valid())return again(100);
         const t=Date.now();seen[key]=t;
+        // On slow links serve the oldest eligible signal before repeating boost.
+        if(t-dispatch>=150)slowUntil=t+3000;
         note(key+'/'+(cfg.did||cfg.obd),Number.isFinite(value)?'':why||'invalid',t-dispatch);
         if(!Number.isFinite(value)){
           const busy=/BUSY|TEMPORARILY_NOT_ACCEPTED|NRC 21/i.test(why);

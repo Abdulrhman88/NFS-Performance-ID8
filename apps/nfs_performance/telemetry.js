@@ -22,19 +22,26 @@ function session(){
 }
 // Same F4xx quantities as the individual fallback reads. Only accept complete ordered replies.
 const ids=[0x4205,0x4201,0xf434,0xf423,0xf411,0xf40f];
-function decode(b){
+const secondaryIds=ids.slice(2);
+function decode(b,secondary){
+  const expected=secondary?secondaryIds:ids;
   if(!b||b[0]!==0x62)return null;
   let pos=1;
   const raw=[];
-  for(const id of ids){
+  for(const id of expected){
     const size=id===0xf434?4:id===0xf411||id===0xf40f?1:2;
     if(b.length<pos+2+size||b[pos]*256+b[pos+1]!==id)return null;
     pos+=2;
     raw.push(size===1?b[pos]:b[pos]*256+b[pos+1]);pos+=size;
   }
   if(pos!==b.length)return null;
+  if(secondary){
+    const [l,r,t,i]=raw;
+    if(r>6000||i>240)return null;
+    return {lambda:l/32768,rail:r/10,throttle:t*100/255,iat:i-40};
+  }
   const [p,a,l,r,t,i]=raw;
   if(p<2560||p===65535||a<12800||a>29440||r>6000||i>240)return null;
   return {charge:p/128,baro:a/256,lambda:l/32768,rail:r/10,throttle:t*100/255,iat:i-40};
 }
-module.exports={ids,decode,session};
+module.exports={ids,secondaryIds,decode,session};
