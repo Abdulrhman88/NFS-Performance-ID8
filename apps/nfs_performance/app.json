@@ -1,8 +1,8 @@
 {
   "id": "nfs_performance",
   "title": "NFS Performance",
-  "description": "Experimental ID8-only MHD ENET monitor. Read-only, parked test. Eight selectable gauges.",
-  "version": "0.1.2",
+  "description": "ID8 read-only parked monitor with eight large configurable NFS Performance dials.",
+  "version": "0.1.3",
   "vendor": "NFS",
   "loggingId": "NF01",
   "iconGlyph": "gauge",

@@ -1,4 +1,4 @@
-# NFS Performance 0.1.2 — iDrive 8 ONLY
+# NFS Performance 0.1.3 — iDrive 8 ONLY
 Experimental read-only monitor for BMW M440i / MHD ENET. Not an official BMW or MHD app.
 Source repository for MGU Store (tested offline; real car verification still required).
 
@@ -18,9 +18,11 @@ Source repository for MGU Store (tested offline; real car verification still req
    Close other apps using OBD / MHD before testing.
 5. Park safely, transmission P, parking brake engaged. Open NFS Performance.
    Parameters allows changing each of eight gauges. Press Start / Stop.
-   A five-minute test requires a fresh, valid zero speed from the BMW Vehicle2
-   signal before any ENET read and stops on nonzero, missing or stale speed,
-   loss of visibility or Stop all. No polling after stop.
+   The monitor has no fixed time limit while visible and confirmed stationary.
+   A fresh, valid zero speed from the BMW Vehicle2 signal is required before any
+   ENET read. On missing or stale speed the monitor pauses and hides live values
+   until fresh zero speed returns; on nonzero speed, loss of visibility or Stop all
+   it stops. No polling after stop.
    To switch a parameter, tap a gauge (when renderer touch is available) or use Parameters.
    For this early version, no CSV logging or MHD tuning/coding is included.
 
@@ -28,7 +30,7 @@ Source repository for MGU Store (tested offline; real car verification still req
 Eight default slots: relative manifold pressure, Lambda B1S1, intake air temperature,
 fuel rail pressure, coolant, oil temperature, RPM, throttle. Also configurable:
 absolute manifold pressure, ambient pressure, vehicle speed, ECU voltage.
-The adapter first checks standard OBD Mode 01 support; if unavailable, it tries the existing read-only UDS identifiers. Permanently rejected channels are skipped for the rest of the test. Transport failures pause ENET while fresh BMW measurements continue. Native values update independently of the diagnostic requests.
+The adapter first checks standard OBD Mode 01 support; if unavailable, it tries the existing read-only UDS identifiers. Permanently rejected channels are skipped for the rest of the test. Transport failures pause ENET (up to three retries at 15-second intervals) while fresh BMW measurements continue. Native values update independently of the diagnostic requests. The renderer aims for 5 frames per second; actual ECU and HMI latency are not guaranteed. The new original NFS dials retain selectable parameters and MIN/MAX.
 BMW read-only signals supply vehicle speed, and optionally RPM, coolant and oil
 when ENET values are unavailable. Status reports the two sources separately and
 shows the actual ENET refusal or transport error. Vehicle compatibility is unverified.

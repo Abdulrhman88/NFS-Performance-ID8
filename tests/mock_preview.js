@@ -20,11 +20,11 @@ enet.snapshot=async(host,port,keys)=>{
 let frames=0;
 const hu=headUnit(stage,{dataDir:out,fresh:true,image:async(name,cv)=>{fs.writeFileSync(path.join(out,'mock-'+(frames++)+'.png'),Buffer.isBuffer(cv)?cv:cv.png());}});
 const subs={};
-let drawn=[];
+let drawn=[],readouts=[];const observed=new WeakSet();
 const originalCanvas=hu.ctx.canvas;
 hu.ctx.canvas=(...args)=>{
-  drawn=[];const cv=originalCanvas(...args), old=cv.text.bind(cv);
-  cv.text=(v,...rest)=>{drawn.push(String(v));return old(v,...rest);};return cv;
+  drawn=[];readouts=[];const cv=originalCanvas(...args);if(observed.has(cv))return cv;observed.add(cv);const old=cv.text.bind(cv);
+  cv.text=(v,...rest)=>{drawn.push(String(v));if(rest[4]&&rest[4].font==='num')readouts.push(String(v));return old(v,...rest);};return cv;
 };
 hu.ctx.signals.watch=async(iface,inst,handlers)=>{
   const sub={handlers,available:true,shutdown:()=>{if(subs[iface]===sub)delete subs[iface];return Promise.resolve();}};
@@ -50,12 +50,23 @@ hu.start();
  await hu.loopFn();assert.strictEqual(calls,before,'Moving must stop reads');
  await hu.handlers.BTN_START();await pause(20);
  hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:65535});
- await hu.loopFn();assert.strictEqual(calls,before,'Invalid speed must stop reads');
- await hu.handlers.BTN_START();await pause(20);
+ await hu.loopFn();assert.strictEqual(calls,before,'Invalid speed must pause reads');
+ assert(drawn.includes('Waiting for fresh BMW zero speed...'));
  hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:0});
- await hu.loopFn();await pause(3700);await hu.loopFn();
+ hu.feed(eif,'statusEngineSpeed2',{actualValueRPMEngineCrankshaft:3200});
+ await hu.loopFn();assert(drawn.includes('800'),'Fresh zero speed automatically resumes native values');
+ await pause(3700);await hu.loopFn();
  const staleCalls=calls;await pause(1000);await hu.loopFn();
- assert.strictEqual(calls,staleCalls,'Stale speed must stop reads');
- console.log('PASS: direct native update during ENET wait, rejected PID not repeated, zero speed required, invalid/moving/stale speed stops');
+ assert.strictEqual(calls,staleCalls,'Stale speed must pause reads');
+ const realNow=Date.now;Date.now=()=>realNow()+360000;
+ try{
+   hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:0});
+   hu.feed(eif,'statusEngineSpeed2',{actualValueRPMEngineCrankshaft:3600});
+   await hu.loopFn();assert(drawn.includes('900'),'No fixed timer; fresh native data after six minutes');
+   assert(drawn.includes('MONITORING | PARKED'));
+ }finally{Date.now=realNow;}
+ await hu.handlers.BTN_START();await hu.loopFn();
+ assert(!readouts.includes('900')&&readouts.length===8&&readouts.every(v=>v==='--'),'Stop must hide stale live readings while keeping peaks');
+ console.log('PASS: immediate native values; rejected PID cached; zero speed required; movement stops; invalid/stale speed pauses and automatically resumes; no fixed timer');
   process.exit(0);
 })().catch(e=>{console.error(e);process.exit(1);});
