@@ -11,7 +11,7 @@ function scaled(raw,bad,k,offset,min,max){
 }
 const DEFAULT = ['boost','lambda','iat','rail','coolant','oil','rpm','throttle'];
 const W=1600,H=520;
-const BG='#090b0e', TILE='#121519', ORANGE='#ff943b', AMBER='#fcb76c', TEXT='#f5f6f7', MUTED='#a6aab1', TRACK='#30353e', TICK='#858d98';
+const BG='#000000', ORANGE='#ef5919', AMBER='#fcb76c', TEXT='#f5f6f7', MUTED='#a6aab1', TRACK='#202936';
 function slot(ctx,i) {
   const k=ctx.settings.get('slot'+i);
   return Object.prototype.hasOwnProperty.call(enet.CHANNELS,k)?k:DEFAULT[i];
@@ -24,41 +24,44 @@ function number(key,value) {
 function dialPoint(cx,cy,r,deg){
   const a=deg*Math.PI/180;return [cx+Math.sin(a)*r,cy-Math.cos(a)*r];
 }
-const DIAL_LABEL={boost:'Boost (MAP - baro)',lambda:'Lambda B1S1',iat:'Intake air temp',rail:'Fuel rail pressure',coolant:'Coolant temp',oil:'Oil temp',rpm:'Engine speed',throttle:'Throttle position'};
 function render(ctx,state) {
   const cv=ctx.canvas(W,H).clear(BG);
-  cv.text('NFS Performance',32,27,24,TEXT,{font:'bold'});
-  cv.line(18,35,1582,35,1,TRACK);
-  cv.text(state.status.slice(0,74),32,62,22,MUTED);
-  cv.text(state.monitoring?'LIVE | READ ONLY':'READ ONLY',1568,62,19,AMBER,{align:'right'});
+  cv.text('NFS',26,35,32,ORANGE,{font:'bold'});
+  cv.text('PERFORMANCE',94,34,23,TEXT,{font:'bold'});
+  cv.text(state.status.slice(0,74),340,33,21,MUTED);
+  cv.text(state.monitoring?'LIVE | READ ONLY':'READ ONLY',1570,33,19,MUTED,{align:'right'});
+  cv.line(20,52,1580,52,1,TRACK);
   for(let i=0;i<8;i++){
-    const key=slot(ctx,i),c=enet.CHANNELS[key],x=18+(i%4)*394,y=78+Math.floor(i/4)*216,w=380,h=202;
-    const v=state.values[key],stale=state.stale[key],p=state.peaks[key],cx=x+w/2,cy=y+91,r=82,a0=-125,span=250;
-    cv.roundRect(x,y,w,h,12,TILE);
-    // Original NFS layout: thin outer accent, unbroken orange sweep and centered digital readout.
-    cv.arc(cx,cy,r+5,r+7,a0,a0+span,'#505760');
-    cv.arc(cx,cy,r-10,r,a0,a0+span,TRACK,{round:true});
-    for(let k=0;k<=12;k++){
-      const a=a0+k*span/12,p1=dialPoint(cx,cy,r-13,a),p2=dialPoint(cx,cy,r-(k%3===0?22:17),a);
-      cv.line(p1[0],p1[1],p2[0],p2[1],k%3===0?2.2:1.2,TICK);
-    }
+    const key=slot(ctx,i),c=enet.CHANNELS[key],x=18+(i%4)*394,y=62+Math.floor(i/4)*228;
+    const v=state.values[key],stale=state.stale[key],p=state.peaks[key],cx=x+127,cy=y+109;
+    const accent=stale?MUTED:ORANGE,center={align:'center'};
+    if(i%4)cv.line(x-8,y+12,x-8,y+205,1,TRACK);
+    if(i<4)cv.line(x+8,y+221,x+371,y+221,1,TRACK);
+    cv.arc(cx,cy,94,96,-132,132,'#a8b6c4');
+    cv.arc(cx,cy,75,90,-132,132,TRACK);
+    cv.arc(cx,cy,84,90,-132,132,'#455566');
     if(valid(v)){
-      const f=Math.max(0,Math.min(1,(v-c.min)/(c.max-c.min))),a=a0+f*span;
-      if(f>0.002)cv.arc(cx,cy,r-10,r,a0,a,stale?TICK:ORANGE,{round:true});
-      const p1=dialPoint(cx,cy,r-10,a),p2=dialPoint(cx,cy,r+7,a);
-      cv.line(p1[0],p1[1],p2[0],p2[1],3.5,TEXT);
+      const a=-132+264*Math.max(0,Math.min(1,(v-c.min)/(c.max-c.min)));
+      if(a>-131.9)cv.arc(cx,cy,75,90,-132,a,accent);
+      const t=dialPoint(cx,cy,71,a),u=dialPoint(cx,cy,100,a);
+      cv.line(t[0],t[1],u[0],u[1],4,TEXT);
     }
-    cv.text(number(key,v),cx,cy+9,54,stale?AMBER:TEXT,{align:'center',font:'num'});
-    cv.text(c.unit,cx,cy+39,19,MUTED,{align:'center'});
-    cv.text(number(key,c.min),cx-68,y+151,15,TICK,{align:'center'});
-    cv.text(number(key,c.max),cx+68,y+151,15,TICK,{align:'center'});
-    cv.text('MIN',x+48,y+84,14,MUTED,{align:'center'});
-    cv.text(p?number(key,p.min):'--',x+48,y+111,22,TEXT,{align:'center'});
-    cv.text('MAX',x+w-48,y+84,14,MUTED,{align:'center'});
-    cv.text(p?number(key,p.max):'--',x+w-48,y+111,22,TEXT,{align:'center'});
-    if(stale)cv.text('STALE '+stale+'s',cx,y+164,13,AMBER,{align:'center'});
-    else if(!valid(v))cv.text(state.unavailable[key]?'UNSUPPORTED':'NO DATA',cx,y+164,13,AMBER,{align:'center'});
-    cv.text(DIAL_LABEL[key]||c.label,cx,y+188,23,TEXT,{align:'center',font:'bold'});
+    for(let j=0;j<=20;j++){
+      const a=-132+j*13.2,t=dialPoint(cx,cy,j%5?83:75,a),u=dialPoint(cx,cy,91,a);
+      cv.line(t[0],t[1],u[0],u[1],2,BG);
+    }
+    cv.text(number(key,v),cx,cy+7,50,stale?AMBER:TEXT,{align:'center',font:'num'});
+    cv.text(c.unit,cx,cy+36,20,MUTED,center);
+    cv.text(String(c.min),cx-63,cy+84,16,MUTED,center);
+    cv.text(String(c.max),cx+63,cy+84,16,MUTED,center);
+    const label=({boost:'Boost',lambda:'Lambda B1S1',iat:'Intake air',rail:'Fuel rail',coolant:'Coolant',oil:'Oil temp',rpm:'Engine RPM',throttle:'Throttle',map:'MAP',baro:'Barometer',speed:'Speed',volt:'ECU voltage'})[key]||c.label;
+    cv.text(label,x+238,y+49,23,TEXT,{font:'bold'});
+    for(let n=0;n<2;n++){
+      const yy=y+95+n*39;
+      cv.text(n?'MIN':'MAX',x+238,yy,16,MUTED);
+      cv.text(p?number(key,n?p.min:p.max):'--',x+368,yy,23,TEXT,{align:'right'});
+    }
+    if(stale||!valid(v))cv.text(stale?'STALE '+stale+'s':state.unavailable[key]?'UNSUPPORTED':'NO DATA',x+238,y+178,17,AMBER);
   }
   return ctx.ui.image('MAIN_GFX',cv);
 }
@@ -87,15 +90,18 @@ mgu.run({
     }
     function pauseForSpeed(){
       if(token&&!token.stopped){token.stopped=true;if(token.close)token.close();}
-      if(session)session.diagnostic={};
-      state.values={};state.stale={};state.monitoring=false;state.status=session&&session.armed?'Waiting for BMW speed signal':'Waiting for stationary start';
+      if(session){
+        session.diagnostic={};
+        for(const key of selected())showLast(session,key,Date.now());
+      }
+      state.monitoring=false;state.status=session&&session.armed?'Waiting for BMW speed signal':'Waiting for stationary start';
     }
     function reset(){state.history={};state.peaks={};state.values={};state.stale={};state.unavailable={};}
     function begin(){
       if(active){stop();return;}
       if(busy||blocked||!visible)return;
       reset();active=true;next=0;
-      const s=session={native:{},diagnostic:{},rejected:{},watches:[],speedWatch:null,started:Date.now(),armed:false,mode:null,reason:'',delayed:{},retryAt:0,retries:0,lastSample:0};
+      const s=session={last:{},native:{},diagnostic:{},rejected:{},watches:[],speedWatch:null,started:Date.now(),armed:false,mode:null,reason:'',delayed:{},retryAt:0,retries:0,lastSample:0};
       state.status='Checking BMW vehicle speed...';
       if(!ctx.signals||!ctx.signals.watch){stop('BMW speed signal unavailable.');return;}
       subscribe(s,SPEED_IF,{statusCarSpeed2:v=>{
@@ -120,8 +126,8 @@ mgu.run({
     if(ctx.settings.onChange)ctx.settings.onChange(k=>{if(k==='host' && active)stop('Adapter changed. Press Start again.');});
     if(ctx.onTap)ctx.onTap((x,y)=>{
       if(!session||!safe(session)||current(session,'speed')!==0)return;
-      if(x<18||x>=1594||y<78||y>=510)return;
-      const i=Math.floor((x-18)/394)+4*Math.floor((y-78)/216);
+      if(x<18||x>=1594||y<62||y>=518)return;
+      const i=Math.floor((x-18)/394)+4*Math.floor((y-62)/228);
       const row=ctx.settings.schema && ctx.settings.schema.find(s=>s.key==='slot'+i);
       if(i<0||i>7||!row)return;
       stop('Select parameter, then press Start.');
@@ -154,6 +160,13 @@ mgu.run({
         s.reason=r.error;
       }
     }
+    function showLast(s,key,now){
+      const last=s.last[key],age=last?now-last.at:Infinity;
+      state.values[key]=null;delete state.stale[key];
+      if(last&&age>=0&&age<=HOLD&&!s.rejected[key]){
+        state.values[key]=last.value;state.stale[key]=Math.max(1,Math.ceil(age/1000));
+      }
+    }
     function refresh(s){
       const now=Date.now(), keys=selected();let nativeCount=0,adapterCount=0;
       state.monitoring=false;
@@ -167,7 +180,13 @@ mgu.run({
           if(age>ENET_FRESH||s.retries>0||delayed(s,key,now)||(key==='boost'&&(delayed(s,'map',now)||delayed(s,'baro',now))))state.stale[key]=Math.max(1,Math.ceil(age/1000));
           else adapterCount++;
         }
-        state.values[key]=v;state.unavailable[key]=!!s.rejected[key]&&!valid(v);
+        if(valid(v)){
+          s.last[key]=valid(local)?s.native[key]:r;
+          state.values[key]=v;
+        }else{
+          showLast(s,key,now);v=state.values[key];
+        }
+        state.unavailable[key]=!!s.rejected[key]&&!valid(v);
         if(sample){
         const h=state.history[key]||(state.history[key]=[]);h.push(v);if(h.length>40)h.shift();}
         if(!valid(v)||state.stale[key])continue;

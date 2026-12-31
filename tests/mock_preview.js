@@ -57,6 +57,16 @@ hu.start();
      assert(calls>old);assert.strictEqual(readouts.length,8);assert(!readouts.includes('--'));
      assert(readouts.includes(String(1000+speed)));assert(readouts.includes(String(180+tick)));
    }
+   const last=readouts.slice(),n=calls,clock=Date.now;
+   hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:65535});
+   await hu.loopFn();assert.deepStrictEqual(readouts,last);assert.strictEqual(calls,n);
+   assert.strictEqual(drawn.filter(x=>x.startsWith('STALE ')).length,8);
+   try{Date.now=()=>clock()+31000;await hu.loopFn();assert(readouts.every(x=>x==='--'));}finally{Date.now=clock;}
+   hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:1280});
+   hu.feed(eif,'statusEngineSpeed2',{actualValueRPMEngineCrankshaft:5600});
+   await pause(350);await hu.loopFn();await pause(50);await hu.loopFn();
+   assert(readouts.includes('1400')&&!readouts.includes('--')&&calls>n);
+   console.log('PASS: invalid speed holds eight marked readings, expires, resumes in motion');
    console.log('PASS: eight simultaneous values and changing RPM/rail across simulated speeds');process.exit(0);
  }
  // Simulate a previously healthy PID timing out while other parameters still work.
