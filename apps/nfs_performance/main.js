@@ -62,6 +62,8 @@ function render(ctx,state) {
 }
 mgu.run({
   async start(ctx) {
+    const stats=require('./telemetry').session();
+    ctx.sessionReport=stats;
     const state={values:{},stale:{},peaks:{},history:{},unavailable:{},status:'Ready. Confirm adapter IP; press Start while parked.',monitoring:false};
     let active=false, busy=false, blocked=false, token=null,next=0,visible=true;
     let dme=null,displayLoop=null,lastDraw=0;
@@ -111,7 +113,7 @@ mgu.run({
       state.internal=ctx.settings.get('source')==='dme';
       if(state.internal){
         s.mode='dme';state.baroError=state.chargeError=null;
-        if(!dme)dme=require('./dme').create(ctx);
+        if(!dme)dme=require('./dme').create(ctx,null,stats);
         dme.start(()=>safe(s),()=>selected().filter(k=>k!=='speed'&&!valid(current(s,k))),
           (key,value)=>record(s,key,{value}),
           (key,error)=>{if(session===s)state[key+'Error']=error;});

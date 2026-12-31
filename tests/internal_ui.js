@@ -18,6 +18,10 @@ sig.onAvailable=async(p,f)=>f(true);
 sig.call=async(p,n,r)=>{
  sent++;
  const id=Array.from(r.udsData);
+ if(id.length>2){
+   setTimeout(()=>reply({udsResponse:[0,0,0,0,0,0,18,0,0,127,34,49]}),5);
+   return 'NO_ERROR';
+ }
  const bytes=r.serviceID===34?[98,...id,150,0]:[65,...id,...({112:[3,0,0,18,192],51:[100],52:[128,0,0,0],15:[70],35:[7,8],17:[51]})[id[0]]];
  setTimeout(()=>reply({udsResponse:[0,0,0,0,0,0,18,0,0,...bytes]}),5);
  return 'NO_ERROR';

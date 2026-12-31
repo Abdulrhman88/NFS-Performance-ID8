@@ -2,6 +2,7 @@
 // Local experiment. BMW measured channels, never labelled as MHD streams.
 const {ReadOnlyDiag}=require('./kit/readonly-diag');
 const {DidReader}=require('./kit/dids');
+const batch=require('./telemetry');
 const defs={
   charge:{obd:'70'},
   baro:{obd:'33',min:50,max:115},map:{obd:'0B',min:1,max:255},
@@ -32,7 +33,8 @@ function turboPsi(kpa,ambient){
   if(!Number.isFinite(kpa)||!Number.isFinite(ambient)||ambient<50||ambient>115)return null;
   return Math.max(0,(kpa-ambient)*0.1450377377);
 }
-function create(ctx,link){
+function create(ctx,link,stats){
+  const note=stats?stats.note:()=>{};
   link=link||new ReadOnlyDiag(ctx.signals,ctx.log,{liveReads:true});
   const reader=new DidReader(link,{ecu:18});
   let generation=0,timer=null,wakeAt=0;
@@ -42,8 +44,8 @@ function create(ctx,link){
     stop();
     const gen=generation,due={},seen={},failed={};
     let baro=null,previous=null;
-    const useDid={},triedOther={},misses={};
-    let busyDelay=0;
+    const seenGood={},useDid={},triedOther={},misses={};
+    let busyDelay=0,batchAt=0,batchFailures=0,success=false;
     const valid=()=>generation===gen&&allowed();
     function again(ms){if(generation===gen)timer=setTimeout(step,ms);}
     async function step(){
@@ -58,6 +60,39 @@ function create(ctx,link){
         // Plan at the next permitted dispatch. The link still enforces its full gap.
         const dispatch=Math.max(now,link.next||0);
         const list=keys(),boost=list.includes('boost');
+        // One queued read for the five diagnostic dials. Fall back on any mismatch.
+        const grouped=link.readMany&&boost&&list.length===5&&
+          ['lambda','rail','throttle','iat'].every(k=>list.includes(k));
+        if(grouped&&dispatch>=batchAt){
+          let raw,why='';
+          try{raw=await link.readMany(18,batch.ids,350);}
+          catch(e){why=String(e.message||e);}
+          if(!valid())return again(100);
+          const end=Date.now(),v=batch.decode(raw);
+          if(v){
+            note('group','',end-dispatch);
+            if(!success)ctx.log.warn('DME group active');
+            success=true;batchFailures=0;
+            baro={value:v.baro,at:end};
+            if(report){report('charge',null);report('baro',null);}
+            for(const k of Object.keys(v)){
+              seen[k]=end;due[k]=end+(intervals[k]||120);
+              misses[k]=failed[k]=0;triedOther[k]=false;
+              if(k!=='charge')emit(k,v[k]);
+            }
+            emit('boost',turboPsi(v.charge,v.baro));
+            return again(Math.max(25,100-(end-dispatch)));
+          }
+          why=why||(!raw?'no reply':raw[0]===127?'NRC '+raw[2].toString(16):'layout');
+          note('group',why,end-dispatch);
+          ctx.log.warn('DME group fallback '+why);
+          batchFailures++;
+          if(success&&batchFailures===1&&!/^NRC|layout/.test(why))return again(150);
+          success=false;
+          batchAt=end+(/NRC (11|12|31)|layout/.test(why)?Infinity:30000);
+          for(const k of Object.keys(due))delete due[k];
+          return again(50);
+        }
         const requests=Array.from(new Set((boost?['baro','charge']:[]).concat(list))).filter(k=>
           Object.prototype.hasOwnProperty.call(defs,k)&&(!due[k]||due[k]<=dispatch)&&
           (k!=='charge'||(baro&&now-baro.at<15000)));
@@ -87,6 +122,7 @@ function create(ctx,link){
 
         if(!valid())return again(100);
         const t=Date.now();seen[key]=t;
+        note(key+'/'+(cfg.did||cfg.obd),Number.isFinite(value)?'':why||'invalid',t-dispatch);
         if(!Number.isFinite(value)){
           const busy=/BUSY|TEMPORARILY_NOT_ACCEPTED|NRC 21/i.test(why);
           const name=cfg.did||cfg.obd;
@@ -99,19 +135,20 @@ function create(ctx,link){
           }
           misses[key]=(misses[key]||0)+1;
           const unsupported=/NRC (11|12|31)\b/i.test(why);
-          if(alternative[key]&&!triedOther[key]&&(pressure||unsupported||misses[key]>=2)){
+          if(alternative[key]&&!triedOther[key]&&((pressure&&!seenGood[key])||unsupported||misses[key]>=2)){
             misses[key]=0;
             useDid[key]=!useDid[key];triedOther[key]=true;
             due[key]=t+100;
           }else{
             failed[key]=(failed[key]||0)+1;
-            due[key]=t+Math.min(15000,(pressure?2000:350)*failed[key]);
+            // A single lost sample must not force a two-second pressure outage.
+            due[key]=t+Math.min(6000,150*Math.pow(2,Math.min(6,failed[key]-1)));
             triedOther[key]=false;
           }
         }else{
           if(misses[key]||triedOther[key]||failed[key])
             ctx.log.warn('DME recovered '+key+' '+(cfg.did||cfg.obd)+' '+(t-dispatch)+'ms');
-          misses[key]=0;busyDelay=0;triedOther[key]=false;
+          seenGood[key]=true;misses[key]=0;busyDelay=0;triedOther[key]=false;
           if(pressure&&report)report(key,null);
           failed[key]=0;due[key]=(key==='charge'?dispatch:t)+(intervals[key]||120);
           if(key==='baro')baro={value,at:t};

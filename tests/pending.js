@@ -19,6 +19,10 @@ sig.onAvailable=async(p,f)=>f(true);
 sig.call=async(p,n,r)=>{
  sent++;
  const id=Array.from(r.udsData);
+ if(id.length>2){
+   setTimeout(()=>reply({udsResponse:[0,0,0,0,0,0,18,0,0,127,34,49]}),5);
+   return 'NO_ERROR';
+ }
  if(id[0]===35)rail.push(Date.now());
  if(id[0]===52)lambda.push(Date.now());
  if(id[0]===112)pending++;

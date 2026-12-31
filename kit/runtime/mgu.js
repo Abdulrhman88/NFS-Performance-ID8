@@ -683,10 +683,17 @@ function wireSettings(ctx) {
             const d = ctx.display;
             if (d.sheet && d.sheet.settings) { d.closeSheet(); return null; }
             // every app's last row: its log as QR codes (qrlog.js), for an issue sent without SSH
-            const qrRow = { label: 'QR log', value: 'The app\'s log as codes to photograph', open: () => qrLogSheet({ file: LOG_FILE, app: SPEC.id, version: SPEC.version }) };
+            const qrRows = [{label:'App log',value:'Full local history',open:()=>qrLogSheet({file:LOG_FILE,app:SPEC.id,version:SPEC.version})}];
+            if(ctx.sessionReport){
+                const report=ctx.sessionReport;
+                const openReport=()=>qrLogSheet({app:SPEC.id,version:SPEC.version,text:report.text,
+                    title:'QR log '+SPEC.version,help:['BMW internal readings this run','Clear QR log starts a fresh report.','The app log is kept separately.']});
+                qrRows.push({label:'Clear QR log',value:'Reset current counters',open:()=>{report.clear();return openReport();}},
+                    {label:'QR log',value:'This run only',open:openReport});
+            }
             // (the kit's own rows: Stop all at the top, Settings history before the QR log; ctx.kitFirstRows / kitRows)
             const sh = listSheet(settings, null, { version: SPEC.version, first: ctx.kitFirstRows,
-                extra: () => settingsRows.concat(ctx.kitRows ? ctx.kitRows() : [], [qrRow]) });
+                extra: () => settingsRows.concat(ctx.kitRows ? ctx.kitRows() : [], qrRows) });
             sh.settings = true;
             sh.onClose = () => refresh();
             if (d.openSheet(sh)) return null;
