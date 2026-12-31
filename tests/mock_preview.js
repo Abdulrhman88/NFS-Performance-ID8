@@ -5,13 +5,15 @@ const stage=path.resolve(__dirname,'../dist/nfs_performance');
 const out=path.resolve(process.argv[2]||'preview-mock');
 fs.mkdirSync(out,{recursive:true});
 const enet=require(path.join(stage,'source/javascript/enet.js'));
-let tick=0, calls=0, rejectedCalls=0, pendingProbe=false;
+let tick=0, calls=0, rejectedCalls=0, pendingProbe=false, failIat=false, iatAttempts=0, railAttempts=0;
 const vif='de.bmw.infotainment.vehicle.Vehicle2', eif='de.bmw.infotainment.vehicle.CDS';
 const sample={speed:0,boost:2.4,lambda:0.998,iat:34,rail:180,coolant:92,oil:98,rpm:820,throttle:8};
 enet.snapshot=async(host,port,keys)=>{
    ++calls;const r={};
    if(keys[0]==='probe'){pendingProbe=true;await new Promise(r=>setTimeout(r,600));pendingProbe=false;return {probe:{value:0xffffffff,error:null}};}
    for(const k of keys){
+     if(k==='iat'){iatAttempts++;if(failIat){r.error='Read timeout';r.failedKey='iat';break;}}
+     if(k==='rail')railAttempts++;
      if(k==='lambda'){++rejectedCalls;r[k]={value:null,error:'DME refused 0x31',nrc:0x31};continue;}
      let v=sample[k];if(k==='rpm')v+=tick*15;if(k==='rail')v+=tick;if(k==='boost')v+=tick*0.05;
      r[k]={value:typeof v==='number'?v:null,error:null};
@@ -45,6 +47,18 @@ hu.start();
    await pause(1000);
  }
  await hu.loopFn();assert(calls>=3);assert(frames>=5);assert.strictEqual(rejectedCalls,1,'permanently refused PID not repeatedly requested');
+ // Simulate a previously healthy PID timing out while other parameters still work.
+ failIat=true;
+ hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:0});
+ await pause(600);await hu.loopFn();await pause(50);
+ const failedAttempts=iatAttempts, previousRail=railAttempts;
+ await pause(650);hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:0});
+ hu.feed(eif,'statusEngineSpeed2',{actualValueRPMEngineCrankshaft:3200});
+ await hu.loopFn();await pause(50);await hu.loopFn();
+ assert.strictEqual(iatAttempts,failedAttempts,'timed-out PID cooled down');
+ assert(railAttempts>previousRail,'other PIDs continue after isolated timeout');
+ assert(drawn.some(v=>v.startsWith('STALE ')),'last timed-out value visibly marked stale');
+ failIat=false;
  hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:64});
  const before=calls;
  await hu.loopFn();assert.strictEqual(calls,before,'Moving must stop reads');

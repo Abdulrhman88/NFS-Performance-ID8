@@ -84,6 +84,10 @@ function response(control, payload) {
     await c.open();
     await assert.rejects(c.read('rpm'),/timeout/);
     c.close();
-    console.log('PASS: bounded read timeout; closes connection');
+    const timeout=await snapshot('127.0.0.1',silent.address().port,['iat','boost']);
+    assert.strictEqual(timeout.error,'Read timeout');
+    assert.strictEqual(timeout.failedKey,'iat');
+    assert.strictEqual(timeout.boost,undefined,'unattempted boost must not be marked failed');
+    console.log('PASS: bounded read timeout; closes connection and identifies only the failed PID');
   }finally{silent.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -103,6 +103,7 @@ async function snapshot(host, port, keys, cancel) {
   const result = {};
   const mode=cancel&&cancel.mode||'uds';
   if (cancel) cancel.close = () => client.close();
+  let reading=null;
   try {
     if (cancel && cancel.stopped) return result;
     await client.open();
@@ -118,17 +119,19 @@ async function snapshot(host, port, keys, cancel) {
       if (cancel && cancel.stopped) break;
       // Recheck the parked guard before every read, not just at connection start.
       if (cancel && cancel.guard && !cancel.guard()) throw Error('Parked guard lost');
+      reading=key;
       result[key] = await client.read(key,mode);
+      reading=null;
       if(cancel&&cancel.onSample&&!cancel.stopped)cancel.onSample(key,result[key]);
     }
-  } catch(e) {result.error = e.message;}
+  } catch(e) {result.error = e.message;if(reading)result.failedKey=reading;}
   finally {client.close(); if(cancel) cancel.close = null;}
   if (result.map && result.baro && Number.isFinite(result.map.value) && Number.isFinite(result.baro.value)) {
     // OBD MAP is absolute, not the MHD proprietary boost channel.
     result.boost = {value:(result.map.value-result.baro.value)*0.1450377377, error:null};
   }
-  else if ((keys||[]).indexOf('boost')!==-1) {
-    result.boost={value:null,error:(result.map&&result.map.error)||(result.baro&&result.baro.error)||result.error||'MAP/baro unavailable'};
+  else if ((keys||[]).indexOf('boost')!==-1 && (result.map && result.baro || result.map && result.map.error || result.baro && result.baro.error)) {
+    result.boost={value:null,error:(result.map&&result.map.error)||(result.baro&&result.baro.error)||'MAP/baro unavailable'};
   }
   return result;
 }
