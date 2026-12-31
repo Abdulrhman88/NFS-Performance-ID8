@@ -110,6 +110,8 @@ class ReadOnlyDiag {
         LINKS.set(this, diag);
         MEMORY.set(this, memory);
         this.log = log;
+        // Opt-in short deadlines for a live dashboard only. Keep transport guards intact.
+        this.liveReads = !!(opts && opts.liveReads);
         this.gapMs = (opts && opts.gapMs) || 25;
         this.silentAfter = (opts && opts.silentAfter) || 5;
         this.misses = {};             // address -> requests in a row without an answer
@@ -150,7 +152,8 @@ class ReadOnlyDiag {
                 uds = await this.via(target, [sid].concat(d), timeoutMs || 1500);
                 if (uds && accept && !accept(uds)) uds = undefined;
             }
-            if (uds === undefined) uds = await LINKS.get(this).physical(target, sid, d, timeoutMs || 1500, accept);
+            if (uds === undefined) uds = await LINKS.get(this).physical(target, sid, d, timeoutMs || 1500, accept,
+                this.liveReads ? {maxRetries:0, callTimeoutMs:450, pendingTimeoutMs:400, hardTimeoutMs:500} : undefined);
             if (uds) { this.stats.ms += Date.now() - t0; this.stats.timed++; }
             if (!uds) {
                 this.stats.missed++;

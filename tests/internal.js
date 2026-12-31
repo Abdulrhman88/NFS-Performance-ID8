@@ -7,6 +7,8 @@ let press=90,ambient=100,allowed=true;
 const link={init:async()=>{},available:true,silent:()=>false,cancel:()=>{},physical:async(ecu,sid,id)=>{
   assert.strictEqual(ecu,18);requests.push([sid,...id]);await sleep(8);
   if(id[0]===112)return [65,112,3,0,0,press>>3,(press*32)&255];
+  if(sid===34&&id[0]===66&&id[1]===1)return [98,66,1,0,0];
+  if(sid===34&&id[0]===244)return null;
   assert.strictEqual(sid,1);
   const b={51:[ambient],52:null,15:[70],35:[7,8],17:[51]}[id[0]];
   return b?[65,...id,...b]:null;

@@ -10,6 +10,17 @@ const defs={
   rail:{obd:'23',bytes:2,factor:0.1,max:600},lambda:{obd:'34',bytes:2,factor:1/32768},
   throttle:{obd:'11',factor:100/255},volt:{obd:'42',bytes:2,factor:0.001,max:32}
 };
+// DME8FF_R reference, pressure before throttle and ambient, converted to kPa.
+const alternative={
+  charge:{did:'4205',bytes:2,factor:1/128,min:20,max:511.99},
+  baro:{did:'4201',bytes:2,factor:1/256,min:50,max:115}
+};
+// Same OBD channel and units over UDS. No target or estimated values.
+for(const key of ['iat','throttle','lambda','rail']){
+  const cfg=Object.assign({},defs[key]);
+  cfg.did='F4'+cfg.obd;delete cfg.obd;
+  alternative[key]=cfg;
+}
 const intervals={charge:80,baro:10000,iat:750,oil:750,coolant:750,volt:1000};
 // PID 70 sensor A: data byte A flags, B/C commanded, D/E measured.
 function measuredKpa(reply){
@@ -22,15 +33,17 @@ function turboPsi(kpa,ambient){
   return Math.max(0,(kpa-ambient)*0.1450377377);
 }
 function create(ctx,link){
-  link=link||new ReadOnlyDiag(ctx.signals,ctx.log);
+  link=link||new ReadOnlyDiag(ctx.signals,ctx.log,{liveReads:true});
   const reader=new DidReader(link,{ecu:18});
   let generation=0,timer=null,wakeAt=0;
   const ready=link.init().catch(e=>ctx.log.warn(String(e)));
   function stop(){generation++;clearTimeout(timer);link.cancel();}
-  function start(allowed,keys,emit){
+  function start(allowed,keys,emit,report){
     stop();
     const gen=generation,due={},seen={},failed={};
     let baro=null,previous=null;
+    const useDid={},triedOther={},misses={};
+    let busyDelay=0;
     const valid=()=>generation===gen&&allowed();
     function again(ms){if(generation===gen)timer=setTimeout(step,ms);}
     async function step(){
@@ -52,23 +65,54 @@ function create(ctx,link){
         if(!requests.length)return again(boost&&baro&&due.charge>now?Math.min(25,due.charge-now):25);
         // Alternate pressure with the oldest waiting channel, even on slow links.
         const i=requests.indexOf('charge');
-        if(i>=0&&requests.length>1){
+        if(i>=0&&requests.length>1&&!triedOther.charge&&!failed.charge){
           requests.splice(i,1);
           if(previous==='charge')requests.push('charge');
           else requests.unshift('charge');
         }
-        const key=requests[0],cfg=defs[key];
+        const key=requests[0],pressure=key==='charge'||key==='baro',cfg=useDid[key]?alternative[key]:defs[key];
         previous=key;
-        const value=key==='charge'?measuredKpa(await link.physical(18,1,[0x70],350,
-          u=>(u[0]===0x41&&u[1]===0x70)||(u[0]===0x7f&&u[1]===1))):
-          await reader.read(Object.assign({timeoutMs:350},cfg));
+        let value=null,why='';
+        try{
+          if(key==='charge'&&!useDid[key]){
+            const raw=await link.physical(18,1,[0x70],350,
+              u=>(u[0]===0x41&&u[1]===0x70)||(u[0]===0x7f&&u[1]===1));
+            value=measuredKpa(raw);
+            if(value===null)why=!raw?'no reply':raw[0]===127?'NRC '+raw[2].toString(16):'invalid sensor A';
+          }else{
+            value=await reader.read(Object.assign({timeoutMs:350},cfg));
+            why=reader.raws[reader.key(cfg)].why;
+          }
+        }catch(e){why=String(e.message||e);}
+
         if(!valid())return again(100);
         const t=Date.now();seen[key]=t;
         if(!Number.isFinite(value)){
-          failed[key]=(failed[key]||0)+1;
-          due[key]=t+Math.min(5000,500*failed[key]);
-          ctx.log.warn('DME '+key+' '+(key==='charge'?'no valid measured pressure':reader.raws[reader.key(cfg)].why));
+          const busy=/BUSY|TEMPORARILY_NOT_ACCEPTED|NRC 21/i.test(why);
+          const name=cfg.did||cfg.obd;
+          ctx.log.warn('DME '+key+' '+name+' '+why+' '+(t-dispatch)+'ms');
+          if(report&&pressure)report(key,busy?'BUSY':key==='baro'?'NO BARO':'NO PSI');
+          if(busy){
+            busyDelay=Math.min(1000,busyDelay+100);
+            due[key]=t+busyDelay;
+            return again(busyDelay);
+          }
+          misses[key]=(misses[key]||0)+1;
+          const unsupported=/NRC (11|12|31)\b/i.test(why);
+          if(alternative[key]&&!triedOther[key]&&(pressure||unsupported||misses[key]>=2)){
+            misses[key]=0;
+            useDid[key]=!useDid[key];triedOther[key]=true;
+            due[key]=t+100;
+          }else{
+            failed[key]=(failed[key]||0)+1;
+            due[key]=t+Math.min(15000,(pressure?2000:350)*failed[key]);
+            triedOther[key]=false;
+          }
         }else{
+          if(misses[key]||triedOther[key]||failed[key])
+            ctx.log.warn('DME recovered '+key+' '+(cfg.did||cfg.obd)+' '+(t-dispatch)+'ms');
+          misses[key]=0;busyDelay=0;triedOther[key]=false;
+          if(pressure&&report)report(key,null);
           failed[key]=0;due[key]=(key==='charge'?dispatch:t)+(intervals[key]||120);
           if(key==='baro')baro={value,at:t};
           if(key==='charge'){

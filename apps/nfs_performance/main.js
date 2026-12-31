@@ -56,7 +56,7 @@ function render(ctx,state) {
     cv.text(number(key,p&&p.max),cx+64,cy+84,22,TEXT,center);
     const label=({boost:state.internal?'Turbo PSI (DME)':'Boost (MAP)',lambda:'Lambda B1S1',iat:'Intake air',rail:'Fuel rail',coolant:'Coolant',oil:'Oil temp',rpm:'Engine RPM',throttle:'Throttle',map:'MAP',baro:'Barometer',speed:'Speed',volt:'ECU voltage'})[key]||c.label;
     cv.text(label,cx,cy+111,23,TEXT,{align:'center',font:'bold'});
-    if(stale||!valid(v))cv.text(stale?'STALE '+stale+'s':state.unavailable[key]?'UNSUPPORTED':state.waiting||'NO DATA',cx,cy-36,16,AMBER,center);
+    if(stale||!valid(v))cv.text(stale?'STALE '+stale+'s':state.unavailable[key]?'UNSUPPORTED':(state.internal&&key==='boost'&&(state.baroError||state.chargeError))||state.waiting||'NO DATA',cx,cy-36,16,AMBER,center);
   }
   return ctx.ui.image('MAIN_GFX',cv);
 }
@@ -110,10 +110,11 @@ mgu.run({
       const s=session={last,link:{},native:{},diagnostic:{},rejected:{},watches:[],speedWatch:null,started:Date.now(),mode:null,reason:'',delayed:{},retryAt:0,retries:0,lastSample:0};
       state.internal=ctx.settings.get('source')==='dme';
       if(state.internal){
-        s.mode='dme';
+        s.mode='dme';state.baroError=state.chargeError=null;
         if(!dme)dme=require('./dme').create(ctx);
         dme.start(()=>safe(s),()=>selected().filter(k=>k!=='speed'&&!valid(current(s,k))),
-          (key,value)=>record(s,key,{value}));
+          (key,value)=>record(s,key,{value}),
+          (key,error)=>{if(session===s)state[key+'Error']=error;});
       }
       state.status='Checking BMW vehicle speed...';
       if(!ctx.signals||!ctx.signals.watch){retrySpeed();return;}

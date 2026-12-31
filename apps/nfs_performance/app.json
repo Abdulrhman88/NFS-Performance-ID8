@@ -2,7 +2,7 @@
   "id": "nfs_performance",
   "title": "NFS Performance",
   "description": "ID8 read-only monitor with eight black and orange configurable NFS Performance dials.",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "vendor": "NFS",
   "loggingId": "NF01",
   "iconGlyph": "gauge",

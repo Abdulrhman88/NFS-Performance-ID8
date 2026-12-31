@@ -1,11 +1,11 @@
-# NFS Performance 0.1.10 — iDrive 8 ONLY
+# NFS Performance 0.1.11 — iDrive 8 ONLY
 Experimental read-only monitor for BMW M440i / MHD ENET. Not an official BMW or MHD app.
 Source repository for MGU Store (tested offline; real car verification still required).
 
-## 0.1.10 test on iDrive 8
+## 0.1.11 test on iDrive 8
 While parked, open Parameters > Telemetry source > BMW internal (test). This mode uses BMW signals and read-only internal diagnostics without adapter Wi-Fi. ENET (MAP) remains the default and uses the adapter as before. Close other diagnostic apps first. The header shows BMW and DME channel counts. Confirm fresh RPM and temperatures first, then check Turbo PSI (DME). On return from the camera, wait for a fresh speed signal. Never operate the display while driving.
 
-Internal Turbo PSI uses measured PID 70 sensor A pressure relative to ambient PID 33, with a zero floor. Unsupported data stays unavailable. This is not an MHD stream. Pressure samples can wake the display between scheduled frames. Timing and channel support depend on the car. The internal link serializes requests with a minimum 25 ms gap after replies. Test in simulation with node tests/internal.js, node tests/pressure.js, node tests/internal_ui.js tmp-ui and node tests/cadence.js tmp-cadence after the preview build.
+Internal Turbo PSI uses measured PID 70 sensor A pressure relative to ambient PID 33, with a zero floor. This release adds read-only BMW alternatives 4205 and 4201 when a pressure read fails. Lambda, intake air, fuel rail and throttle can try the corresponding F4xx identifiers after repeated misses or a rejection. Support varies by ECU. Internal monitoring limits pending replies and logs per-channel failures and recoveries. NO BARO, NO PSI and BUSY indicate missing inputs or a busy link. STALE marks an older sample. Unsupported data stays unavailable. This is not an MHD stream. Pressure samples can wake the display between scheduled frames. Timing and channel support depend on the car. The internal link serializes requests with a minimum 25 ms gap after replies. Test in simulation with node tests/internal.js, node tests/pressure.js, node tests/internal_ui.js tmp-ui and node tests/cadence.js tmp-cadence after the preview build.
 
 ## ENET mode
 0.1.9 automatically resumes visible monitoring, reuses the ENET connection and delivers Boost (MAP) as soon as both pressures arrive. One read at a time, at least 40 ms between request starts on each connection. When Boost is first, long sweeps also revisit MAP using the same sweep's barometric reading (up to one second old).
@@ -56,6 +56,8 @@ routing, permissions or firmware changes are performed by the app.
 ## Local testing
     node tests/enet.test.js
     python3 kit/tools/build.py --preview-only nfs_performance
+    node tests/dropouts.js
+    node tests/pending.js tmp-pending
     node tests/mock_preview.js preview-mock
     ALL_OK=1 node tests/mock_preview.js preview-all
 
