@@ -5,15 +5,27 @@ const stage=path.resolve(__dirname,'../dist/nfs_performance');
 const out=path.resolve(process.argv[2]||'preview-mock');
 fs.mkdirSync(out,{recursive:true});
 const enet=require(path.join(stage,'source/javascript/enet.js'));
-let tick=0, calls=0;
+let tick=0, calls=0, rejectedCalls=0, pendingProbe=false;
 const vif='de.bmw.infotainment.vehicle.Vehicle2', eif='de.bmw.infotainment.vehicle.CDS';
 const sample={speed:0,boost:2.4,lambda:0.998,iat:34,rail:180,coolant:92,oil:98,rpm:820,throttle:8};
 enet.snapshot=async(host,port,keys)=>{
-   ++calls;const r={};for(const k of keys){let v=sample[k];if(k==='rpm')v+=tick*15;if(k==='rail')v+=tick;if(k==='boost')v+=tick*0.05;r[k]={value:typeof v==='number'?v:null,error:null};}return r;
+   ++calls;const r={};
+   if(keys[0]==='probe'){pendingProbe=true;await new Promise(r=>setTimeout(r,600));pendingProbe=false;return {probe:{value:0xffffffff,error:null}};}
+   for(const k of keys){
+     if(k==='lambda'){++rejectedCalls;r[k]={value:null,error:'DME refused 0x31',nrc:0x31};continue;}
+     let v=sample[k];if(k==='rpm')v+=tick*15;if(k==='rail')v+=tick;if(k==='boost')v+=tick*0.05;
+     r[k]={value:typeof v==='number'?v:null,error:null};
+   }return r;
 };
 let frames=0;
 const hu=headUnit(stage,{dataDir:out,fresh:true,image:async(name,cv)=>{fs.writeFileSync(path.join(out,'mock-'+(frames++)+'.png'),Buffer.isBuffer(cv)?cv:cv.png());}});
 const subs={};
+let drawn=[];
+const originalCanvas=hu.ctx.canvas;
+hu.ctx.canvas=(...args)=>{
+  drawn=[];const cv=originalCanvas(...args), old=cv.text.bind(cv);
+  cv.text=(v,...rest)=>{drawn.push(String(v));return old(v,...rest);};return cv;
+};
 hu.ctx.signals.watch=async(iface,inst,handlers)=>{
   const sub={handlers,available:true,shutdown:()=>{if(subs[iface]===sub)delete subs[iface];return Promise.resolve();}};
   subs[iface]=sub;return sub;
@@ -28,9 +40,11 @@ hu.start();
  for(let i=0;i<4;i++){
    tick=i;hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:0});
    hu.feed(eif,'statusEngineSpeed2',{actualValueRPMEngineCrankshaft:3200});
-   await hu.loopFn();await pause(1000);
+   await hu.loopFn();
+   if(i===0){assert(pendingProbe,'probe still pending');assert(drawn.includes('800'),'native RPM shown without waiting on ENET');}
+   await pause(1000);
  }
- await hu.loopFn();assert(calls>=3);assert(frames>=5);
+ await hu.loopFn();assert(calls>=3);assert(frames>=5);assert.strictEqual(rejectedCalls,1,'permanently refused PID not repeatedly requested');
  hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:64});
  const before=calls;
  await hu.loopFn();assert.strictEqual(calls,before,'Moving must stop reads');
@@ -42,6 +56,6 @@ hu.start();
  await hu.loopFn();await pause(3700);await hu.loopFn();
  const staleCalls=calls;await pause(1000);await hu.loopFn();
  assert.strictEqual(calls,staleCalls,'Stale speed must stop reads');
- console.log('PASS: no ENET before valid zero speed; zero enables reads; moving, invalid and stale signals stop reads');
+ console.log('PASS: direct native update during ENET wait, rejected PID not repeated, zero speed required, invalid/moving/stale speed stops');
   process.exit(0);
 })().catch(e=>{console.error(e);process.exit(1);});

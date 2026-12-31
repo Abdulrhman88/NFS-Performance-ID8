@@ -4,7 +4,7 @@ const G = require('./kit/gauges');
 const enet = require('./enet');
 const { listSheet } = require('./kit/sheet');
 const SPEED_IF='de.bmw.infotainment.vehicle.Vehicle2', ENGINE_IF='de.bmw.infotainment.vehicle.CDS';
-const FRESH=3500;
+const FRESH=3500, TEST_MS=300000, ENET_FRESH=5000;
 function scaled(raw,bad,k,offset,min,max){
   if(!Number.isInteger(raw)||raw<0||raw>=bad)return null;
   const v=raw*k+offset;return v>=min&&v<=max?v:null;
@@ -26,7 +26,7 @@ function render(ctx,state) {
   const t=ctx.theme();
   G.frame(cv,t,['NFS Performance'],0,[]);
   cv.text(state.status.slice(0,100),32,62,23,MUTED);
-  cv.text('PARKED TEST | NO LOG',1568,62,20,AMBER,{align:'right'});
+  cv.text(state.remaining===null?'PARKED | NO LOG':'PARKED | '+state.remaining+'s',1568,62,20,AMBER,{align:'right'});
   for(let i=0;i<8;i++){
     const key=slot(ctx,i), c=enet.CHANNELS[key], x=18+(i%4)*394,y=78+Math.floor(i/4)*216,w=380,h=202;
     const v=state.values[key], p=state.peaks[key], history=state.history[key]||[];
@@ -57,7 +57,7 @@ function render(ctx,state) {
 }
 mgu.run({
   async start(ctx) {
-    const state={values:{},peaks:{},history:{},unavailable:{},status:'Ready. Confirm adapter IP; press Start while parked.'};
+    const state={values:{},peaks:{},history:{},unavailable:{},status:'Ready. Confirm adapter IP; press Start while parked.',remaining:null};
     let active=false, busy=false, blocked=false, token=null, until=0,next=0,failures=0,visible=true;
     let session=null;
     function measurement(s,key,value){s.native[key]={value,at:Date.now()};}
@@ -75,15 +75,15 @@ mgu.run({
       active=false;
       if(session){const old=session;session=null;old.watches.forEach(w=>{if(w.shutdown)w.shutdown();});}
       if(token){token.stopped=true;if(token.close)token.close();}
-      state.values={}; // stale values never appear as live
+      state.values={}; state.remaining=null; // stale values never appear as live
       state.status=msg||'Stopped. Peaks retained.';
     }
     function reset(){state.history={};state.peaks={};state.values={};state.unavailable={};}
     ctx.ui.onClick('BTN_START',()=>{
       if(active){stop();return;}
       if(busy||blocked||!visible)return;
-      reset();failures=0;active=true;until=Date.now()+60000;next=0;
-      const s=session={native:{},watches:[],speedWatch:null,started:Date.now()};
+      reset();failures=0;active=true;until=Date.now()+TEST_MS;next=0;
+      const s=session={native:{},diagnostic:{},rejected:{},watches:[],speedWatch:null,started:Date.now(),mode:null,reason:'',adapterPaused:false,lastSample:0};
       state.status='Checking BMW vehicle speed...';
       if(!ctx.signals||!ctx.signals.watch){stop('BMW speed signal unavailable.');return;}
       subscribe(s,SPEED_IF,{statusCarSpeed2:v=>{
@@ -119,51 +119,90 @@ mgu.run({
       }
       if(ctx.ui.open)ctx.ui.open('SETTINGS');
     });
+    function selected(){return Array.from(new Set(DEFAULT.map((_,i)=>slot(ctx,i))));}
+    function record(s,key,r){
+      if(s!==session||!safe(s)||key==='probe')return;
+      const value=r&&r.value;
+      if(valid(value)){s.diagnostic[key]={value,at:Date.now()};delete s.rejected[key];}
+      else if(r&&r.error){
+        delete s.diagnostic[key];
+        // A permanent rejection is never looped again in the same parked test.
+        if(Number.isInteger(r.nrc)||r.error==='Unexpected data length')s.rejected[key]=r.error;
+        s.reason=r.error;
+      }
+    }
+    function refresh(s){
+      const now=Date.now(), keys=selected();let nativeCount=0,adapterCount=0;
+      state.remaining=Math.max(0,Math.ceil((until-now)/1000));
+      const sample=now-s.lastSample>=200;
+      for(const key of keys){
+        const local=current(s,key), r=s.diagnostic[key];
+        let v=null;
+        if(valid(local)){v=local;nativeCount++;}
+        else if(r&&now-r.at<=ENET_FRESH&&valid(r.value)){v=r.value;adapterCount++;}
+        state.values[key]=v;state.unavailable[key]=!!s.rejected[key]&&!valid(v);
+        if(!sample)continue;
+        const h=state.history[key]||(state.history[key]=[]);h.push(v);if(h.length>40)h.shift();
+        if(!valid(v))continue;
+        const p=state.peaks[key];state.peaks[key]=p?{min:Math.min(v,p.min),max:Math.max(v,p.max)}:{min:v,max:v};
+      }
+      if(sample)s.lastSample=now;
+      const transport=s.mode==='obd'?'OBD 01':s.mode==='uds'?'UDS':'Checking';
+      state.status='BMW '+nativeCount+' | ENET '+adapterCount+' | '+transport+(s.reason?' | '+s.reason:'');
+    }
     async function poll(){
       busy=true;token={stopped:false,close:null};
-      const mine=token;
+      const mine=token, s=session;
       try {
-        const s=session;
         if(!safe(s)){stop('BMW speed not confirmed as zero. Test stopped.');return;}
         mine.guard=()=>safe(s);
         const host=ctx.settings.get('host')||'192.168.4.1';
-        const keys=Array.from(new Set(DEFAULT.map((_,i)=>slot(ctx,i))));
-        const requested=keys.filter(k=>k!=='speed');
-        const out=requested.length?await enet.snapshot(host,6801,requested,mine):{};
+        const keys=selected();
+        const requested=keys.filter(k=>k!=='speed'&&!valid(current(s,k))&&!s.rejected[k]&&!(k==='boost'&&(s.rejected.map||s.rejected.baro)));
+        if(!requested.length){next=Date.now()+1000;return;}
+        if(!s.mode){
+          // Standard supported-PID query; not a manufacturer-specific address scan.
+          mine.mode='obd';
+          const p=await enet.snapshot(host,6801,['probe'],mine);
+          if(mine.stopped||!safe(s))return;
+          s.mode=p.probe&&valid(p.probe.value)&&p.probe.value!==0?'obd':'uds';
+          s.reason=s.mode==='obd'?'Mode 01 available':'Mode 01 unavailable';
+          // If the support bitmap is available, skip PIDs explicitly excluded in its first page.
+          if(s.mode==='obd'){
+            const bits=p.probe.value>>>0;
+            for(const k of Object.keys(enet.CHANNELS)){
+              const pid=enet.CHANNELS[k].pid;
+              if(pid>=1&&pid<=32&&!(bits&(1<<(32-pid))))s.rejected[k]='PID not supported';
+            }
+            if(s.rejected.map||s.rejected.baro)s.rejected.boost='MAP/baro unsupported';
+          }
+          return;
+        }
+        mine.mode=s.mode;mine.onSample=(k,r)=>record(s,k,r);
+        const out=await enet.snapshot(host,6801,requested,mine);
         if(mine.stopped||!active)return;
         if(!safe(s)){stop('BMW speed unavailable or moving. Test stopped.');return;}
-        let count=0, adapterCount=0, nativeCount=0, reason=out.error||'';
-        for(const key of keys) {
-          const r=out[key];
-          let v=r&&r.value;
-          const local=current(s,key);
-          if(key==='speed'||!valid(v)){
-            v=local;
-            if(valid(v))nativeCount++;
-            if(!reason&&r&&r.error)reason=r.error;
-          }else adapterCount++;
-          state.values[key]=valid(v)?v:null;
-          state.unavailable[key]=!!(r&&r.error&&!valid(v));
-          if(!valid(v))continue;
-          count++;
-          const h=state.history[key]||(state.history[key]=[]);h.push(v);if(h.length>40)h.shift();
-          const p=state.peaks[key];state.peaks[key]=p?{min:Math.min(v,p.min),max:Math.max(v,p.max)}:{min:v,max:v};
-        }
-        failures=count?0:failures+1;
-        const diagnosis=reason||((requested.length&&!adapterCount)?'No ENET measurements':'');
-        state.status='BMW '+nativeCount+' | ENET '+adapterCount+(diagnosis?' | '+diagnosis:' | Read only');
-        if(failures>=2)stop('No measurements: '+(diagnosis||'No supported channels'));
-      }catch(e){stop('Connection error: '+String(e.message||e));}
-      finally{busy=false;if(token===mine)token=null;next=Date.now()+850;}
+        for(const k of Object.keys(out))if(k!=='error')record(s,k,out[k]);
+        if(s.rejected.map||s.rejected.baro)s.rejected.boost='MAP/baro unsupported';
+        if(out.error){s.reason=out.error;s.adapterPaused=true;}
+        else if(requested.every(k=>s.rejected[k]))s.reason=s.rejected[requested[0]]||'Selected PIDs unsupported';
+        else if(requested.some(k=>out[k]&&valid(out[k].value)))s.reason='';
+      }catch(e){
+        if(s===session&&active){s.reason=String(e.message||e);s.adapterPaused=true;}
+      }
+      finally{busy=false;if(token===mine)token=null;next=Date.now()+500;}
     }
-    ctx.loop('MAIN',3,()=>{
-      if(active&&Date.now()>=until)stop('60-second test finished. Press Start to repeat.');
+    ctx.loop('MAIN',4,()=>{
+      if(active&&Date.now()>=until)stop('5-minute test finished. Press Start to repeat.');
       if(active&&session&&!safe(session)){
         const s=session;
         if(s.speedWatch&&current(s,'speed')!==null&&current(s,'speed')!==0)stop('Vehicle moving. Test stopped.');
         else if(busy||Date.now()-s.started>5000||(s.speedWatch&&current(s,'speed')===null&&s.native.speed))stop('BMW speed missing/stale. Test stopped.');
       }
-      if(active&&!busy&&!blocked&&visible&&Date.now()>=next&&safe(session))poll();
+      if(active&&safe(session)){
+        refresh(session);
+        if(!busy&&!session.adapterPaused&&Date.now()>=next)poll();
+      }
       return render(ctx,state);
     });
   }

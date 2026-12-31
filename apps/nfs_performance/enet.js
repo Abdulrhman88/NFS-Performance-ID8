@@ -16,14 +16,18 @@ const CHANNELS = {
   volt: { pid: 0x42, label: 'ECU voltage', unit: 'V', min: 10, max: 16, bytes: 2, decode: b => b.readUInt16BE(0)/1000 },
   boost: { label: 'Manifold relative', unit: 'PSI', min: -15, max: 25 }
 };
-function encode(key) {
-  const c = CHANNELS[key];
+const PROBE={pid:0x00,bytes:4,decode:b=>b.readUInt32BE(0)};
+function encode(key, mode) {
+  mode=mode||'uds';
+  if(mode!=='uds'&&mode!=='obd')throw Error('Unsupported mode');
+  const c = key==='probe'&&mode==='obd'?PROBE:CHANNELS[key];
   if (!c || typeof c.pid !== 'number') throw Error('Unsupported read');
-  const packet = Buffer.alloc(11);
-  packet.writeUInt32BE(5, 0);
+  const packet = Buffer.alloc(mode==='obd'?10:11);
+  packet.writeUInt32BE(mode==='obd'?4:5, 0);
   packet.writeUInt16BE(1, 4);
   packet[6] = 0xf4; packet[7] = 0x12;
-  packet[8] = 0x22; packet[9] = 0xf4; packet[10] = c.pid;
+  if(mode==='obd'){packet[8]=0x01;packet[9]=c.pid;}
+  else{packet[8]=0x22;packet[9]=0xf4;packet[10]=c.pid;}
   return packet;
 }
 function parseFrame(buffer) {
@@ -68,24 +72,27 @@ class Client {
       const x = frame.payload;
       if (x[0] !== 0x12 || x[1] !== 0xf4) continue;
       const u = x.slice(2);
-      if (u.length >= 3 && u[0] === 0x7f && u[1] === 0x22) {
+      if (u.length >= 3 && u[0] === 0x7f && u[1] === (p.mode==='obd'?0x01:0x22)) {
         if (u[2] === 0x78) continue; // pending: bounded by original timeout
-        this.finish({value:null, error:'DME refused 0x'+u[2].toString(16)}); continue;
+        this.finish({value:null, error:'DME refused 0x'+u[2].toString(16), nrc:u[2]}); continue;
       }
-      if (u[0] !== 0x62 || u[1] !== 0xf4 || u[2] !== p.channel.pid) continue;
-      if (u.length !== 3 + p.channel.bytes) {this.finish({value:null,error:'Unexpected data length'}); continue;}
-      const value = p.channel.decode(u.slice(3));
-      this.finish({value:Number.isFinite(value)?value:null,error:null});
+      const offset=p.mode==='obd'?2:3;
+      if(p.mode==='obd') {if(u[0]!==0x41||u[1]!==p.channel.pid)continue;}
+      else if(u[0]!==0x62||u[1]!==0xf4||u[2]!==p.channel.pid)continue;
+      if(u.length!==offset+p.channel.bytes){this.finish({value:null,error:'Unexpected data length'});continue;}
+      const value=p.channel.decode(u.slice(offset));
+      this.finish({value:Number.isFinite(value)?value:null,error:Number.isFinite(value)?null:'Invalid data'});
     }
   }
-  read(key) {
+  read(key, mode) {
+    mode=mode||'uds';
     if (!this.socket || this.socket.destroyed) return Promise.reject(Error('Not connected'));
     if (this.pending) return Promise.reject(Error('One request at a time'));
     let packet;
-    try { packet = encode(key); } catch(e) {return Promise.reject(e);}
+    try { packet = encode(key,mode); } catch(e) {return Promise.reject(e);}
     return new Promise((resolve,reject) => {
       const timer = setTimeout(() => { this.fail(Error('Read timeout')); this.socket.destroy(); }, 1500);
-      this.pending = {channel:CHANNELS[key],resolve,reject,timer};
+      this.pending = {channel:key==='probe'?PROBE:CHANNELS[key],mode,resolve,reject,timer};
       this.socket.write(packet);
     });
   }
@@ -94,6 +101,7 @@ class Client {
 async function snapshot(host, port, keys, cancel) {
   const client = new Client(host,port);
   const result = {};
+  const mode=cancel&&cancel.mode||'uds';
   if (cancel) cancel.close = () => client.close();
   try {
     if (cancel && cancel.stopped) return result;
@@ -102,7 +110,7 @@ async function snapshot(host, port, keys, cancel) {
     const reads = [];
     for (const k of requested) {
       for (const key of (k === 'boost' ? ['map','baro'] : [k])) {
-        if (CHANNELS[key] && typeof CHANNELS[key].pid === 'number' && reads.indexOf(key) === -1) reads.push(key);
+        if ((key==='probe'&&mode==='obd'||CHANNELS[key] && typeof CHANNELS[key].pid === 'number') && reads.indexOf(key) === -1) reads.push(key);
       }
     }
     for (const key of reads) {
@@ -110,7 +118,8 @@ async function snapshot(host, port, keys, cancel) {
       if (cancel && cancel.stopped) break;
       // Recheck the parked guard before every read, not just at connection start.
       if (cancel && cancel.guard && !cancel.guard()) throw Error('Parked guard lost');
-      result[key] = await client.read(key);
+      result[key] = await client.read(key,mode);
+      if(cancel&&cancel.onSample&&!cancel.stopped)cancel.onSample(key,result[key]);
     }
   } catch(e) {result.error = e.message;}
   finally {client.close(); if(cancel) cancel.close = null;}
