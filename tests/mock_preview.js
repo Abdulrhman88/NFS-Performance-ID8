@@ -14,7 +14,7 @@ enet.snapshot=async(host,port,keys)=>{
    for(const k of keys){
      if(k==='iat'){iatAttempts++;if(failIat){r.error='Read timeout';r.failedKey='iat';break;}}
      if(k==='rail')railAttempts++;
-     if(k==='lambda'){++rejectedCalls;r[k]={value:null,error:'DME refused 0x31',nrc:0x31};continue;}
+     if(k==='lambda'&&!process.env.ALL_OK){++rejectedCalls;r[k]={value:null,error:'DME refused 0x31',nrc:0x31};continue;}
      let v=sample[k];if(k==='rpm')v+=tick*15;if(k==='rail')v+=tick;if(k==='boost')v+=tick*0.05;
      r[k]={value:typeof v==='number'?v:null,error:null};
    }return r;
@@ -37,7 +37,9 @@ hu.start();
 (async()=>{
  const pause=ms=>new Promise(r=>setTimeout(r,ms));
  await hu.loopFn(); assert.strictEqual(calls,0);
- await hu.handlers.BTN_START(); await pause(20);
+ await pause(20);
+ hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:640});
+ await hu.loopFn();assert.strictEqual(calls,0,'stationary start required');
  await hu.loopFn(); assert.strictEqual(calls,0,'No ENET read before speed');
  for(let i=0;i<4;i++){
    tick=i;hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:0});
@@ -46,7 +48,17 @@ hu.start();
    if(i===0){assert(pendingProbe,'probe still pending');assert(drawn.includes('800'),'native RPM shown without waiting on ENET');}
    await pause(1000);
  }
- await hu.loopFn();assert(calls>=3);assert(frames>=5);assert.strictEqual(rejectedCalls,1,'permanently refused PID not repeatedly requested');
+ await hu.loopFn();assert(calls>=3);assert(frames>=5);assert.strictEqual(rejectedCalls,process.env.ALL_OK?0:1,'permanently refused PID not repeatedly requested');
+ if(process.env.ALL_OK){
+   for(const speed of [1,40,90,15,0]){
+     hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:speed*64});
+     hu.feed(eif,'statusEngineSpeed2',{actualValueRPMEngineCrankshaft:4000+speed*4});
+     ++tick;const old=calls;await pause(300);await hu.loopFn();await pause(25);await hu.loopFn();
+     assert(calls>old);assert.strictEqual(readouts.length,8);assert(!readouts.includes('--'));
+     assert(readouts.includes(String(1000+speed)));assert(readouts.includes(String(180+tick)));
+   }
+   console.log('PASS: eight simultaneous values and changing RPM/rail across simulated speeds');process.exit(0);
+ }
  // Simulate a previously healthy PID timing out while other parameters still work.
  failIat=true;
  hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:0});
@@ -61,11 +73,11 @@ hu.start();
  failIat=false;
  hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:64});
  const before=calls;
- await hu.loopFn();assert.strictEqual(calls,before,'Moving must stop reads');
- await hu.handlers.BTN_START();await pause(20);
+ await pause(650);await hu.loopFn();assert(calls>before,'Moving continues reads');
+ const movingCalls=calls;
  hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:65535});
- await hu.loopFn();assert.strictEqual(calls,before,'Invalid speed must pause reads');
- assert(drawn.includes('Waiting for fresh BMW zero speed...'));
+ await hu.loopFn();assert.strictEqual(calls,movingCalls,'Invalid speed must pause reads');
+ assert(drawn.includes('Waiting for BMW speed signal'));
  hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:0});
  hu.feed(eif,'statusEngineSpeed2',{actualValueRPMEngineCrankshaft:3200});
  await hu.loopFn();assert(drawn.includes('800'),'Fresh zero speed automatically resumes native values');
@@ -77,10 +89,10 @@ hu.start();
    hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:0});
    hu.feed(eif,'statusEngineSpeed2',{actualValueRPMEngineCrankshaft:3600});
    await hu.loopFn();assert(drawn.includes('900'),'No fixed timer; fresh native data after six minutes');
-   assert(drawn.includes('MONITORING | PARKED'));
+   assert(drawn.includes('LIVE | READ ONLY'));
  }finally{Date.now=realNow;}
  await hu.handlers.BTN_START();await hu.loopFn();
  assert(!readouts.includes('900')&&readouts.length===8&&readouts.every(v=>v==='--'),'Stop must hide stale live readings while keeping peaks');
- console.log('PASS: immediate native values; rejected PID cached; zero speed required; movement stops; invalid/stale speed pauses and automatically resumes; no fixed timer');
+ console.log('PASS: immediate native values; rejected PID cached; zero speed required; movement continues; invalid/stale speed pauses and automatically resumes; no fixed timer');
   process.exit(0);
 })().catch(e=>{console.error(e);process.exit(1);});

@@ -1,8 +1,8 @@
 {
   "id": "nfs_performance",
   "title": "NFS Performance",
-  "description": "ID8 read-only parked monitor with eight large configurable NFS Performance dials.",
-  "version": "0.1.4",
+  "description": "ID8 read-only monitor with eight large configurable NFS Performance dials.",
+  "version": "0.1.5",
   "vendor": "NFS",
   "loggingId": "NF01",
   "iconGlyph": "gauge",

@@ -117,8 +117,8 @@ async function snapshot(host, port, keys, cancel) {
     for (const key of reads) {
       await new Promise(r => setTimeout(r, 120));
       if (cancel && cancel.stopped) break;
-      // Recheck the parked guard before every read, not just at connection start.
-      if (cancel && cancel.guard && !cancel.guard()) throw Error('Parked guard lost');
+      // Recheck the session guard before every read, not just at connection start.
+      if (cancel && cancel.guard && !cancel.guard()) throw Error('Monitor paused');
       reading=key;
       result[key] = await client.read(key,mode);
       reading=null;

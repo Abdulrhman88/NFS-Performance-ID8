@@ -73,9 +73,9 @@ function response(control, payload) {
     assert.strictEqual(samples.iat.value,30);assert.strictEqual(samples.lambda.nrc,0x31);
     assert.deepStrictEqual(updates,['iat','lambda']);
     const stopped=await snapshot('127.0.0.1',obd.address().port,['iat'],Object.assign({},opts,{guard:()=>false}));
-    assert.strictEqual(stopped.error,'Parked guard lost');
+    assert.strictEqual(stopped.error,'Monitor paused');
     assert.deepStrictEqual(obdRequests,[0,0xf,0x34]);
-    console.log('PASS: Mode 01 probe, exact response matching, rejection and parked guard');
+    console.log('PASS: Mode 01 probe, exact response matching, rejection and session guard');
   }finally{obd.close();}
   const silent=net.createServer(()=>{});
   await new Promise(r=>silent.listen(0,'127.0.0.1',r));
