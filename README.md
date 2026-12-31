@@ -1,4 +1,4 @@
-# NFS Performance 0.1.6 — iDrive 8 ONLY
+# NFS Performance 0.1.7 — iDrive 8 ONLY
 Experimental read-only monitor for BMW M440i / MHD ENET. Not an official BMW or MHD app.
 Source repository for MGU Store (tested offline; real car verification still required).
 
@@ -30,7 +30,7 @@ Source repository for MGU Store (tested offline; real car verification still req
 Eight default slots: relative manifold pressure, Lambda B1S1, intake air temperature,
 fuel rail pressure, coolant, oil temperature, RPM, throttle. Also configurable:
 absolute manifold pressure, ambient pressure, vehicle speed, ECU voltage.
-The adapter first checks standard OBD Mode 01 support; if unavailable, it tries the existing read-only UDS identifiers. Permanently rejected channels are skipped for the rest of the test. Read timeouts now cool down the affected PID independently (4–30 seconds), so other channels continue. Connection failures retry with bounded backoff (2–30 seconds) during a visible session. Last readings (including when speed drops out) may be retained for up to 30 seconds with an explicit amber STALE age, never as live or as new peak samples. Native values update independently of the diagnostic requests. The renderer aims for 5 frames per second; actual ECU and HMI latency are not guaranteed. The new original NFS dials retain selectable parameters and MIN/MAX.
+The adapter first checks standard OBD Mode 01 support; if unavailable, it tries the existing read-only UDS identifiers. Permanently rejected channels are skipped for the rest of the test. Read timeouts now cool down the affected PID independently (4–30 seconds), so other channels continue. Connection failures retry with bounded backoff (2–30 seconds) during a visible session. Last readings (including when speed drops out) may be retained for up to 30 seconds with an explicit amber STALE age, never as live or as new peak samples. Native values update independently of the diagnostic requests. The renderer aims for 5 frames per second; actual ECU and HMI latency are not guaranteed. The new original NFS dials retain selectable parameters and session peaks (minimum lower left, maximum lower right).
 BMW read-only signals supply vehicle speed, and optionally RPM, coolant and oil
 in preference to ENET. Status reports the two sources separately and
 shows the actual ENET refusal or transport error. Vehicle compatibility is unverified.

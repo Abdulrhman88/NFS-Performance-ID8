@@ -33,7 +33,7 @@ function render(ctx,state) {
   cv.line(20,52,1580,52,1,TRACK);
   for(let i=0;i<8;i++){
     const key=slot(ctx,i),c=enet.CHANNELS[key],x=18+(i%4)*394,y=62+Math.floor(i/4)*228;
-    const v=state.values[key],stale=state.stale[key],p=state.peaks[key],cx=x+127,cy=y+109;
+    const v=state.values[key],stale=state.stale[key],p=state.peaks[key],cx=x+189,cy=y+99;
     const accent=stale?MUTED:ORANGE,center={align:'center'};
     if(i%4)cv.line(x-8,y+12,x-8,y+205,1,TRACK);
     if(i<4)cv.line(x+8,y+221,x+371,y+221,1,TRACK);
@@ -52,16 +52,11 @@ function render(ctx,state) {
     }
     cv.text(number(key,v),cx,cy+7,50,stale?AMBER:TEXT,{align:'center',font:'num'});
     cv.text(c.unit,cx,cy+36,20,MUTED,center);
-    cv.text(String(c.min),cx-63,cy+84,16,MUTED,center);
-    cv.text(String(c.max),cx+63,cy+84,16,MUTED,center);
+    cv.text(number(key,p&&p.min),cx-64,cy+84,22,TEXT,center);
+    cv.text(number(key,p&&p.max),cx+64,cy+84,22,TEXT,center);
     const label=({boost:'Boost',lambda:'Lambda B1S1',iat:'Intake air',rail:'Fuel rail',coolant:'Coolant',oil:'Oil temp',rpm:'Engine RPM',throttle:'Throttle',map:'MAP',baro:'Barometer',speed:'Speed',volt:'ECU voltage'})[key]||c.label;
-    cv.text(label,x+238,y+49,23,TEXT,{font:'bold'});
-    for(let n=0;n<2;n++){
-      const yy=y+95+n*39;
-      cv.text(n?'MIN':'MAX',x+238,yy,16,MUTED);
-      cv.text(p?number(key,n?p.min:p.max):'--',x+368,yy,23,TEXT,{align:'right'});
-    }
-    if(stale||!valid(v))cv.text(stale?'STALE '+stale+'s':state.unavailable[key]?'UNSUPPORTED':'NO DATA',x+238,y+178,17,AMBER);
+    cv.text(label,cx,cy+111,23,TEXT,{align:'center',font:'bold'});
+    if(stale||!valid(v))cv.text(stale?'STALE '+stale+'s':state.unavailable[key]?'UNSUPPORTED':'NO DATA',cx,cy-36,16,AMBER,center);
   }
   return ctx.ui.image('MAIN_GFX',cv);
 }
