@@ -1,7 +1,13 @@
-# NFS Performance 0.1.9 — iDrive 8 ONLY
+# NFS Performance 0.1.10 — iDrive 8 ONLY
 Experimental read-only monitor for BMW M440i / MHD ENET. Not an official BMW or MHD app.
 Source repository for MGU Store (tested offline; real car verification still required).
 
+## 0.1.10 test on iDrive 8
+While parked, open Parameters > Telemetry source > BMW internal (test). This mode uses BMW signals and read-only internal diagnostics without adapter Wi-Fi. ENET (MAP) remains the default and uses the adapter as before. Close other diagnostic apps first. The header shows BMW and DME channel counts. Confirm fresh RPM and temperatures first, then check Turbo PSI (DME). On return from the camera, wait for a fresh speed signal. Never operate the display while driving.
+
+Internal Turbo PSI uses measured PID 70 sensor A pressure relative to ambient PID 33, with a zero floor. Unsupported data stays unavailable. This is not an MHD stream. Pressure samples can wake the display between scheduled frames. Timing and channel support depend on the car. The internal link serializes requests with a minimum 25 ms gap after replies. Test in simulation with node tests/internal.js, node tests/pressure.js, node tests/internal_ui.js tmp-ui and node tests/cadence.js tmp-cadence after the preview build.
+
+## ENET mode
 0.1.9 automatically resumes visible monitoring, reuses the ENET connection and delivers Boost (MAP) as soon as both pressures arrive. One read at a time, at least 40 ms between request starts on each connection. When Boost is first, long sweeps also revisit MAP using the same sweep's barometric reading (up to one second old).
 
 ## Install the source (test only)
@@ -15,7 +21,7 @@ Source repository for MGU Store (tested offline; real car verification still req
    Sources > Add source > owner/repo > Branch > main. Check for NFS Performance.
    Install and restart head unit if requested. Stop if Store reports insufficient system
    storage, incompatible HMI or unmet dependencies. Do not force an install.
-4. Change Wi-Fi to the MHD ENET network. Confirm the actual adapter IP; the app
+4. For ENET only, change Wi-Fi to the MHD ENET network. Confirm the actual adapter IP; the app
    offers 192.168.4.1 or 192.168.100.1 as candidates, not verified for your device.
    Close other apps using OBD / MHD before testing.
 5. Park safely, transmission P, parking brake engaged. Open NFS Performance.

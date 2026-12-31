@@ -39,7 +39,9 @@ function render(ctx,state) {
     cv.arc(cx,cy,75,90,-132,132,TRACK);
     cv.arc(cx,cy,84,90,-132,132,'#455566');
     if(valid(v)){
-      const a=-132+264*Math.max(0,Math.min(1,(v-c.min)/(c.max-c.min)));
+      const low=state.internal&&key==='boost'?0:c.min;
+      const high=state.internal&&key==='boost'?35:c.max;
+      const a=-132+264*Math.max(0,Math.min(1,(v-low)/(high-low)));
       if(a>-131.9)cv.arc(cx,cy,75,90,-132,a,accent);
       const t=dialPoint(cx,cy,71,a),u=dialPoint(cx,cy,100,a);
       cv.line(t[0],t[1],u[0],u[1],4,TEXT);
@@ -52,7 +54,7 @@ function render(ctx,state) {
     cv.text(c.unit,cx,cy+36,20,MUTED,center);
     cv.text(number(key,p&&p.min),cx-64,cy+84,22,TEXT,center);
     cv.text(number(key,p&&p.max),cx+64,cy+84,22,TEXT,center);
-    const label=({boost:'Boost (MAP)',lambda:'Lambda B1S1',iat:'Intake air',rail:'Fuel rail',coolant:'Coolant',oil:'Oil temp',rpm:'Engine RPM',throttle:'Throttle',map:'MAP',baro:'Barometer',speed:'Speed',volt:'ECU voltage'})[key]||c.label;
+    const label=({boost:state.internal?'Turbo PSI (DME)':'Boost (MAP)',lambda:'Lambda B1S1',iat:'Intake air',rail:'Fuel rail',coolant:'Coolant',oil:'Oil temp',rpm:'Engine RPM',throttle:'Throttle',map:'MAP',baro:'Barometer',speed:'Speed',volt:'ECU voltage'})[key]||c.label;
     cv.text(label,cx,cy+111,23,TEXT,{align:'center',font:'bold'});
     if(stale||!valid(v))cv.text(stale?'STALE '+stale+'s':state.unavailable[key]?'UNSUPPORTED':state.waiting||'NO DATA',cx,cy-36,16,AMBER,center);
   }
@@ -62,6 +64,7 @@ mgu.run({
   async start(ctx) {
     const state={values:{},stale:{},peaks:{},history:{},unavailable:{},status:'Ready. Confirm adapter IP; press Start while parked.',monitoring:false};
     let active=false, busy=false, blocked=false, token=null,next=0,visible=true;
+    let dme=null,displayLoop=null,lastDraw=0;
     let session=null,wanted=true,last={},restartAt=0;
     function disconnect(s){
       if(token){token.stopped=true;if(token.close)token.close();}
@@ -83,6 +86,7 @@ mgu.run({
       stop('Waiting for BMW speed signal');
     }
     function stop(msg) {
+      if(dme)dme.stop();
       disconnect(session);
       active=false;
       if(session){const old=session;session=null;old.watches.forEach(w=>{if(w.shutdown)w.shutdown();});}
@@ -104,6 +108,13 @@ mgu.run({
       if(busy||blocked||!visible)return;
       active=true;next=0;state.waiting='WAIT BMW';state.unavailable={};
       const s=session={last,link:{},native:{},diagnostic:{},rejected:{},watches:[],speedWatch:null,started:Date.now(),mode:null,reason:'',delayed:{},retryAt:0,retries:0,lastSample:0};
+      state.internal=ctx.settings.get('source')==='dme';
+      if(state.internal){
+        s.mode='dme';
+        if(!dme)dme=require('./dme').create(ctx);
+        dme.start(()=>safe(s),()=>selected().filter(k=>k!=='speed'&&!valid(current(s,k))),
+          (key,value)=>record(s,key,{value}));
+      }
       state.status='Checking BMW vehicle speed...';
       if(!ctx.signals||!ctx.signals.watch){retrySpeed();return;}
       subscribe(s,SPEED_IF,{statusCarSpeed2:v=>{
@@ -129,7 +140,7 @@ mgu.run({
     ctx.ui.onClick('BTN_CLEAR',()=>{if(session&&current(session,'speed')!==0)return;state.peaks={};state.history={};});
     if(ctx.ui.onVisible)ctx.ui.onVisible((name,on)=>{if(name==='MAIN'){visible=on;if(!on&&wanted)stop('Paused while hidden');else if(on)restartAt=0;}});
     if(ctx.onPanic)ctx.onPanic(on=>{blocked=on;if(on){wanted=false;stop('Stop all is active.');}});
-    if(ctx.settings.onChange)ctx.settings.onChange(k=>{if(k==='host'){stop('Adapter changed');reset();restartAt=0;}});
+    if(ctx.settings.onChange)ctx.settings.onChange(k=>{if(k==='host'||k==='source'){stop('Adapter changed');reset();restartAt=0;}});
     if(ctx.onTap)ctx.onTap((x,y)=>{
       if(!session||!safe(session)||current(session,'speed')!==0)return;
       if(x<18||x>=1594||y<62||y>=518)return;
@@ -156,7 +167,13 @@ mgu.run({
     function record(s,key,r){
       if(s!==session||!safe(s)||key==='probe')return;
       const value=r&&r.value;
-      if(valid(value)){s.diagnostic[key]={value,at:Date.now()};delete s.rejected[key];delete s.delayed[key];}
+      if(valid(value)){s.diagnostic[key]={value,at:Date.now()};delete s.rejected[key];delete s.delayed[key];
+        if(state.internal&&key==='boost'){
+          peak(key,value);
+          // Wake the visible loop on pressure samples without queuing extra frames.
+          if(displayLoop&&displayLoop.kick&&Date.now()-lastDraw>=60)displayLoop.kick();
+        }
+      }
       else if(r&&r.error){
         // A definitive rejection is not retried; temporary failure is isolated.
         if([0x11,0x12,0x31].indexOf(r.nrc)>=0){
@@ -171,6 +188,10 @@ mgu.run({
       if(last&&age>=0&&age<=HOLD&&!s.rejected[key]){
         state.values[key]=last.value;state.stale[key]=Math.max(1,Math.ceil(age/1000));
       }
+    }
+    function peak(key,v){
+      const p=state.peaks[key];
+      state.peaks[key]=p?{min:Math.min(v,p.min),max:Math.max(v,p.max)}:{min:v,max:v};
     }
     function refresh(s){
       const now=Date.now(), keys=selected();let nativeCount=0,adapterCount=0;
@@ -195,13 +216,13 @@ mgu.run({
         if(sample){
         const h=state.history[key]||(state.history[key]=[]);h.push(v);if(h.length>40)h.shift();}
         if(!valid(v)||state.stale[key])continue;
-        const p=state.peaks[key];state.peaks[key]=p?{min:Math.min(v,p.min),max:Math.max(v,p.max)}:{min:v,max:v};
+        peak(key,v);
       }
       state.waiting=s.retries?'RETRY ENET':s.mode?'WAIT DATA':'CHECK ENET';
       state.monitoring=nativeCount+adapterCount>0;
       if(sample)s.lastSample=now;
-      const transport=s.mode==='obd'?'OBD 01':s.mode==='uds'?'UDS':'Checking';
-      state.status='BMW '+nativeCount+' | ENET '+adapterCount+' | '+transport+(s.reason?' | '+s.reason:'');
+      const transport=state.internal?'Internal':s.mode==='obd'?'OBD 01':s.mode==='uds'?'UDS':'Checking';
+      state.status='BMW '+nativeCount+(state.internal?' | DME ':' | ENET ')+adapterCount+' | '+transport+(s.reason?' | '+s.reason:'');
     }
     async function poll(){
       busy=true;token={stopped:false,close:null};
@@ -259,7 +280,7 @@ mgu.run({
       }
       finally{busy=false;if(token===mine)token=null;}
     }
-    ctx.loop('MAIN',8,()=>{
+    displayLoop=ctx.loop('MAIN',8,()=>{
       if(!active&&wanted&&!blocked&&visible&&!busy&&Date.now()>=restartAt)begin();
       if(!active&&wanted&&visible)for(const key of selected())showLast({last,rejected:{}},key,Date.now());
       if(active&&session&&!safe(session)){
@@ -273,8 +294,9 @@ mgu.run({
       if(active&&safe(session)){
         session.started=Date.now();
         refresh(session);
-        if(!busy&&Date.now()>=next&&Date.now()>=session.retryAt)poll();
+        if(!state.internal&&!busy&&Date.now()>=next&&Date.now()>=session.retryAt)poll();
       }
+      lastDraw=Date.now();
       return render(ctx,state);
     });
   }

@@ -1,0 +1,85 @@
+'use strict';
+// Local experiment. BMW measured channels, never labelled as MHD streams.
+const {ReadOnlyDiag}=require('./kit/readonly-diag');
+const {DidReader}=require('./kit/dids');
+const defs={
+  charge:{obd:'70'},
+  baro:{obd:'33',min:50,max:115},map:{obd:'0B',min:1,max:255},
+  iat:{obd:'0F',offset:-40,max:200},coolant:{obd:'05',offset:-40,max:200},
+  oil:{obd:'5C',offset:-40,max:200},rpm:{obd:'0C',bytes:2,factor:0.25,max:12000},
+  rail:{obd:'23',bytes:2,factor:0.1,max:600},lambda:{obd:'34',bytes:2,factor:1/32768},
+  throttle:{obd:'11',factor:100/255},volt:{obd:'42',bytes:2,factor:0.001,max:32}
+};
+const intervals={charge:80,baro:10000,iat:750,oil:750,coolant:750,volt:1000};
+// PID 70 sensor A: data byte A flags, B/C commanded, D/E measured.
+function measuredKpa(reply){
+  if(!reply||reply.length<7||reply[0]!==0x41||reply[1]!==0x70||!(reply[2]&2))return null;
+  const kpa=(reply[5]*256+reply[6])/32;
+  return kpa>=20&&kpa<=600?kpa:null;
+}
+function turboPsi(kpa,ambient){
+  if(!Number.isFinite(kpa)||!Number.isFinite(ambient)||ambient<50||ambient>115)return null;
+  return Math.max(0,(kpa-ambient)*0.1450377377);
+}
+function create(ctx,link){
+  link=link||new ReadOnlyDiag(ctx.signals,ctx.log);
+  const reader=new DidReader(link,{ecu:18});
+  let generation=0,timer=null,wakeAt=0;
+  const ready=link.init().catch(e=>ctx.log.warn(String(e)));
+  function stop(){generation++;clearTimeout(timer);link.cancel();}
+  function start(allowed,keys,emit){
+    stop();
+    const gen=generation,due={},seen={},failed={};
+    let baro=null,previous=null;
+    const valid=()=>generation===gen&&allowed();
+    function again(ms){if(generation===gen)timer=setTimeout(step,ms);}
+    async function step(){
+      try{
+        if(!valid()){baro=null;delete due.baro;return again(100);}
+        if(!link.available||link.parked)return again(500);
+        const now=Date.now();
+        if(link.silent(18)){
+          if(now<wakeAt)return again(500);
+          link.wake(18);wakeAt=now+10000;
+        }
+        // Plan at the next permitted dispatch. The link still enforces its full gap.
+        const dispatch=Math.max(now,link.next||0);
+        const list=keys(),boost=list.includes('boost');
+        const requests=Array.from(new Set((boost?['baro','charge']:[]).concat(list))).filter(k=>
+          Object.prototype.hasOwnProperty.call(defs,k)&&(!due[k]||due[k]<=dispatch)&&
+          (k!=='charge'||(baro&&now-baro.at<15000)));
+        requests.sort((a,b)=>(seen[a]||0)-(seen[b]||0));
+        if(!requests.length)return again(boost&&baro&&due.charge>now?Math.min(25,due.charge-now):25);
+        // Alternate pressure with the oldest waiting channel, even on slow links.
+        const i=requests.indexOf('charge');
+        if(i>=0&&requests.length>1){
+          requests.splice(i,1);
+          if(previous==='charge')requests.push('charge');
+          else requests.unshift('charge');
+        }
+        const key=requests[0],cfg=defs[key];
+        previous=key;
+        const value=key==='charge'?measuredKpa(await link.physical(18,1,[0x70],350,
+          u=>(u[0]===0x41&&u[1]===0x70)||(u[0]===0x7f&&u[1]===1))):
+          await reader.read(Object.assign({timeoutMs:350},cfg));
+        if(!valid())return again(100);
+        const t=Date.now();seen[key]=t;
+        if(!Number.isFinite(value)){
+          failed[key]=(failed[key]||0)+1;
+          due[key]=t+Math.min(5000,500*failed[key]);
+          ctx.log.warn('DME '+key+' '+(key==='charge'?'no valid measured pressure':reader.raws[reader.key(cfg)].why));
+        }else{
+          failed[key]=0;due[key]=(key==='charge'?dispatch:t)+(intervals[key]||120);
+          if(key==='baro')baro={value,at:t};
+          if(key==='charge'){
+            if(baro&&t-baro.at<15000)emit('boost',turboPsi(value,baro.value));
+          }else emit(key,value);
+        }
+        again(0);
+      }catch(e){ctx.log.warn(String(e));again(500);}
+    }
+    ready.then(()=>again(0));
+  }
+  return {start,stop};
+}
+module.exports={create,measuredKpa,turboPsi};

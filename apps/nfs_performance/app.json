@@ -2,7 +2,7 @@
   "id": "nfs_performance",
   "title": "NFS Performance",
   "description": "ID8 read-only monitor with eight black and orange configurable NFS Performance dials.",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "vendor": "NFS",
   "loggingId": "NF01",
   "iconGlyph": "gauge",
@@ -22,6 +22,21 @@
       "_optional": "Read-only engine measurements, when available",
       "statusEngineSpeed2": "rs",
       "statusEngineTemperature": "rs"
+    },
+    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
+      "_instances": "SystemFunctionsInternalTasuInst1",
+      "_methods": [
+        "sendTasuRequest"
+      ],
+      "_broadcasts": [
+        "sendTasuResponse"
+      ],
+      "_optional": "Internal DME monitoring"
+    },
+    "de.bmw.infrastructure.VehicleCondition": {
+      "VehicleCondition": "rs",
+      "vehicleConditionNoCrc": "rs",
+      "_optional": "vehicle condition"
     }
   },
   "screens": [
@@ -46,6 +61,22 @@
     }
   ],
   "settings": [
+    {
+      "key": "source",
+      "type": "choice",
+      "label": "Telemetry source",
+      "default": "enet",
+      "options": [
+        [
+          "enet",
+          "ENET (MAP)"
+        ],
+        [
+          "dme",
+          "BMW internal (test)"
+        ]
+      ]
+    },
     {
       "key": "host",
       "label": "Adapter IP (verify on Wi-Fi)",
