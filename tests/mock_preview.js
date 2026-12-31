@@ -33,14 +33,16 @@ hu.ctx.signals.watch=async(iface,inst,handlers)=>{
   subs[iface]=sub;return sub;
 };
 hu.feed=(iface,field,v)=>{if(subs[iface])subs[iface].handlers[field](v);};
+let visibility,panic;
+hu.ctx.ui.onVisible=f=>{visibility=f;};
+hu.ctx.onPanic=f=>{panic=f;};
 hu.start();
 (async()=>{
  const pause=ms=>new Promise(r=>setTimeout(r,ms));
  await hu.loopFn(); assert.strictEqual(calls,0);
  await pause(20);
  hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:640});
- await hu.loopFn();assert.strictEqual(calls,0,'stationary start required');
- await hu.loopFn(); assert.strictEqual(calls,0,'No ENET read before speed');
+ await hu.loopFn();assert(pendingProbe,'valid speed starts monitoring on entry');
  for(let i=0;i<4;i++){
    tick=i;hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:0});
    hu.feed(eif,'statusEngineSpeed2',{actualValueRPMEngineCrankshaft:3200});
@@ -64,9 +66,24 @@ hu.start();
    try{Date.now=()=>clock()+31000;await hu.loopFn();assert(readouts.every(x=>x==='--'));}finally{Date.now=clock;}
    hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:1280});
    hu.feed(eif,'statusEngineSpeed2',{actualValueRPMEngineCrankshaft:5600});
-   await pause(350);await hu.loopFn();await pause(50);await hu.loopFn();
+   await pause(350);await hu.loopFn();assert(pendingProbe);await pause(650);await hu.loopFn();
    assert(readouts.includes('1400')&&!readouts.includes('--')&&calls>n);
    console.log('PASS: invalid speed holds eight marked readings, expires, resumes in motion');
+   for(let i=0;i<3;i++){
+     const old=calls,prior=subs[vif];
+     visibility('MAIN',false);await hu.loopFn();
+     assert(!subs[vif]&&!subs[eif]&&calls===old);
+     visibility('MAIN',true);await hu.loopFn();await pause(5);
+     if(prior)prior.handlers.statusCarSpeed2({speedVehicleCentreOfGravity:640});
+     await hu.loopFn();assert.strictEqual(calls,old);
+     hu.feed(vif,'statusCarSpeed2',{speedVehicleCentreOfGravity:640});
+     await hu.loopFn();assert(pendingProbe);
+     if(i===0){visibility('MAIN',false);await pause(650);assert.strictEqual(calls,old+1);continue;}
+     await pause(650);await hu.loopFn();assert(!readouts.includes('--'));
+   }
+   panic(true);panic(false);visibility('MAIN',false);visibility('MAIN',true);await hu.loopFn();
+   assert(!subs[vif]&&drawn.includes('STOPPED'));
+   console.log('PASS: interrupted probe, repeated view restoration in motion, stale callbacks, Stop all');
    console.log('PASS: eight simultaneous values and changing RPM/rail across simulated speeds');process.exit(0);
  }
  // Simulate a previously healthy PID timing out while other parameters still work.
@@ -101,8 +118,9 @@ hu.start();
    await hu.loopFn();assert(drawn.includes('900'),'No fixed timer; fresh native data after six minutes');
    assert(drawn.includes('LIVE | READ ONLY'));
  }finally{Date.now=realNow;}
- await hu.handlers.BTN_START();await hu.loopFn();
+ await hu.handlers.BTN_START();visibility('MAIN',false);visibility('MAIN',true);await hu.loopFn();
+ assert(!subs[vif],'manual stop survives view changes');
  assert(!readouts.includes('900')&&readouts.length===8&&readouts.every(v=>v==='--'),'Stop must hide stale live readings while keeping peaks');
- console.log('PASS: immediate native values; rejected PID cached; zero speed required; movement continues; invalid/stale speed pauses and automatically resumes; no fixed timer');
+ console.log('PASS: immediate native values; rejected PID cached; fresh speed required; movement continues; invalid/stale speed pauses and automatically resumes; no fixed timer');
   process.exit(0);
 })().catch(e=>{console.error(e);process.exit(1);});

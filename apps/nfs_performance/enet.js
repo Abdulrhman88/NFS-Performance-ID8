@@ -8,7 +8,7 @@ const CHANNELS = {
   oil: { pid: 0x5c, label: 'Oil temperature', unit: '°C', min: 0, max: 150, bytes: 1, decode: b => b[0] - 40 },
   iat: { pid: 0x0f, label: 'Intake air', unit: '°C', min: -20, max: 100, bytes: 1, decode: b => b[0] - 40 },
   map: { pid: 0x0b, label: 'Manifold absolute', unit: 'kPa', min: 0, max: 255, bytes: 1, decode: b => b[0] },
-  baro: { pid: 0x33, label: 'Ambient pressure', unit: 'kPa', min: 50, max: 120, bytes: 1, decode: b => b[0] },
+  baro: { pid: 0x33, label: 'Ambient pressure', unit: 'kPa', min: 50, max: 120, bytes: 1, decode: b => b[0]||NaN },
   throttle: { pid: 0x11, label: 'Throttle', unit: '%', min: 0, max: 100, bytes: 1, decode: b => b[0]*100/255 },
   rail: { pid: 0x23, label: 'Fuel rail', unit: 'bar', min: 0, max: 400, bytes: 2, decode: b => b.readUInt16BE(0)/10 },
   lambda: { pid: 0x34, label: 'Lambda B1S1', unit: 'lambda', min: 0.6, max: 1.5, bytes: 4, decode: b => b.readUInt16BE(0)*2/65536 },
@@ -47,7 +47,7 @@ class Client {
     return new Promise((resolve,reject) => {
       const socket = this.socket = net.createConnection({host:this.host,port:this.port});
       const timeout = setTimeout(() => { socket.destroy(); reject(Error('Connection timeout')); }, 2000);
-      socket.once('connect', () => {clearTimeout(timeout); resolve();});
+      socket.once('connect', () => {clearTimeout(timeout); socket.setNoDelay(true); resolve();});
       socket.on('error', e => { clearTimeout(timeout); reject(e); this.fail(e); });
       socket.on('close', () => { clearTimeout(timeout); reject(Error('Connection closed')); this.fail(Error('Connection closed')); });
       socket.on('data', b => { try { this.onData(b); } catch(e) { this.fail(e); socket.destroy(); } });
@@ -99,14 +99,20 @@ class Client {
   close() { if(this.socket) this.socket.destroy(); this.fail(Error('Closed')); }
 }
 async function snapshot(host, port, keys, cancel) {
-  const client = new Client(host,port);
+  const link=cancel&&cancel.link;
+  let client=link&&link.client;
+  if(client&&(client.host!==host||client.port!==port||client.socket.destroyed)){
+    client.close();client=null;
+  }
+  if(!client)client=new Client(host,port);
   const result = {};
   const mode=cancel&&cancel.mode||'uds';
   if (cancel) cancel.close = () => client.close();
   let reading=null;
   try {
     if (cancel && cancel.stopped) return result;
-    await client.open();
+    if(link)link.client=client;
+    if(!client.socket)await client.open();
     const requested = keys || Object.keys(CHANNELS);
     const reads = [];
     for (const k of requested) {
@@ -114,24 +120,43 @@ async function snapshot(host, port, keys, cancel) {
         if ((key==='probe'&&mode==='obd'||CHANNELS[key] && typeof CHANNELS[key].pid === 'number') && reads.indexOf(key) === -1) reads.push(key);
       }
     }
+    // Pair fresh MAP and BARO first. Revisit MAP midway through long sweeps.
+    const boost=requested.indexOf('boost')>=0;
+    if(boost&&requested[0]==='boost'){
+      const rest=reads.filter(k=>k!=='map'&&k!=='baro');
+      reads.length=0;
+      reads.push('map','baro',...rest);
+      if(rest.length>=4)reads.splice(4,0,'map');
+    }
     for (const key of reads) {
-      await new Promise(r => setTimeout(r, 120));
+      const wait=client.nextRead-Date.now();
+      if(wait>0)await new Promise(r=>setTimeout(r,wait));
       if (cancel && cancel.stopped) break;
       // Recheck the session guard before every read, not just at connection start.
       if (cancel && cancel.guard && !cancel.guard()) throw Error('Monitor paused');
       reading=key;
+      client.nextRead=Date.now()+40;
       result[key] = await client.read(key,mode);
       reading=null;
       if(cancel&&cancel.onSample&&!cancel.stopped)cancel.onSample(key,result[key]);
+      if(key==='baro')client.baroAt=Date.now();
+      if(boost&&(key==='map'||key==='baro')&&result.map&&result.baro){
+        const map=result.map.value,baro=result.baro.value;
+        if(Number.isFinite(map)&&Number.isFinite(baro)&&baro>0&&Date.now()-client.baroAt<=1000){
+          result.boost={value:(map-baro)*0.1450377377,error:null};
+        }else{
+          result.boost={value:null,error:'MAP/baro unavailable'};
+        }
+        if(cancel&&cancel.onSample&&!cancel.stopped)cancel.onSample('boost',result.boost);
+      }
     }
   } catch(e) {result.error = e.message;if(reading)result.failedKey=reading;}
-  finally {client.close(); if(cancel) cancel.close = null;}
-  if (result.map && result.baro && Number.isFinite(result.map.value) && Number.isFinite(result.baro.value)) {
-    // OBD MAP is absolute, not the MHD proprietary boost channel.
-    result.boost = {value:(result.map.value-result.baro.value)*0.1450377377, error:null};
-  }
-  else if ((keys||[]).indexOf('boost')!==-1 && (result.map && result.baro || result.map && result.map.error || result.baro && result.baro.error)) {
-    result.boost={value:null,error:(result.map&&result.map.error)||(result.baro&&result.baro.error)||'MAP/baro unavailable'};
+  finally {
+    if(!link||result.error||cancel.stopped){
+      client.close();
+      if(link&&link.client===client)link.client=null;
+    }
+    if(cancel)cancel.close=null;
   }
   return result;
 }

@@ -1,8 +1,8 @@
-# NFS Performance 0.1.8 — iDrive 8 ONLY
+# NFS Performance 0.1.9 — iDrive 8 ONLY
 Experimental read-only monitor for BMW M440i / MHD ENET. Not an official BMW or MHD app.
 Source repository for MGU Store (tested offline; real car verification still required).
 
-0.1.8 changes the launcher icon and removes dividers between gauges. Telemetry is unchanged.
+0.1.9 automatically resumes visible monitoring, reuses the ENET connection and delivers Boost (MAP) as soon as both pressures arrive. One read at a time, at least 40 ms between request starts on each connection. When Boost is first, long sweeps also revisit MAP using the same sweep's barometric reading (up to one second old).
 
 ## Install the source (test only)
 1. Keep existing MGU Store and existing renderer sources installed. Required dependencies:
@@ -20,10 +20,13 @@ Source repository for MGU Store (tested offline; real car verification still req
    Close other apps using OBD / MHD before testing.
 5. Park safely, transmission P, parking brake engaged. Open NFS Performance.
    Parameters allows changing each of eight gauges.
-   On first display the app arms automatically after a valid zero speed sample.
+   Monitoring starts on MAIN after a fresh valid vehicle speed sample.
    Start / Stop toggles the session. Valid nonzero speed keeps read-only monitoring
    active when the platform permits. Missing or invalid speed pauses diagnostics
-   until fresh speed returns. Leaving MAIN or Stop All ends the session.
+   until fresh speed returns. Leaving MAIN closes the connection. Returning from a camera or another view
+   starts a new connection automatically, retaining peaks within the app process.
+   Manual Stop and Stop All prevent automatic restart until explicitly started.
+   The camera and platform restrictions always have priority.
    Configure while parked only. Use a passenger to check operation on the road.
    A zero speed sample does not verify the transmission position.
    No firmware changes or platform lock overrides. No CSV or tuning.
@@ -32,7 +35,7 @@ Source repository for MGU Store (tested offline; real car verification still req
 Eight default slots: relative manifold pressure, Lambda B1S1, intake air temperature,
 fuel rail pressure, coolant, oil temperature, RPM, throttle. Also configurable:
 absolute manifold pressure, ambient pressure, vehicle speed, ECU voltage.
-The adapter first checks standard OBD Mode 01 support; if unavailable, it tries the existing read-only UDS identifiers. Permanently rejected channels are skipped for the rest of the test. Read timeouts now cool down the affected PID independently (4–30 seconds), so other channels continue. Connection failures retry with bounded backoff (2–30 seconds) during a visible session. Last readings (including when speed drops out) may be retained for up to 30 seconds with an explicit amber STALE age, never as live or as new peak samples. Native values update independently of the diagnostic requests. The renderer aims for 5 frames per second; actual ECU and HMI latency are not guaranteed. The new original NFS dials retain selectable parameters and session peaks (minimum lower left, maximum lower right).
+The adapter first checks standard OBD Mode 01 support; if unavailable, it tries the existing read-only UDS identifiers. Permanently rejected channels are skipped for the rest of the test. Read timeouts now cool down the affected PID independently (1.2–6 seconds), so other channels continue. Connection failures retry with bounded backoff (0.5–6 seconds) during a visible session. Last readings (including when speed drops out) may be retained for up to 30 seconds with an explicit amber STALE age, never as live or as new peak samples. Native values update independently of the diagnostic requests. The software renderer targets 8 frames per second; actual ECU and HMI latency are not guaranteed. The new original NFS dials retain selectable parameters and session peaks (minimum lower left, maximum lower right).
 BMW read-only signals supply vehicle speed, and optionally RPM, coolant and oil
 in preference to ENET. Status reports the two sources separately and
 shows the actual ENET refusal or transport error. Vehicle compatibility is unverified.

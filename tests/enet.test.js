@@ -19,7 +19,9 @@ function response(control, payload) {
   assert.throws(()=>parseFrame(Buffer.from([0,0,32,0,0,1])));
   const values={0x0c:[0x0c,0x80],0x05:[130],0x5c:[140],0x0f:[70],0x0b:[120],0x33:[100]};
   const requests=[];
+  let connections=0;
   const server=net.createServer(socket=>{
+    connections++;socket.setNoDelay(true);
     let data=Buffer.alloc(0);
     socket.on('data',b=>{
       data=Buffer.concat([data,b]); let f;
@@ -47,6 +49,19 @@ function response(control, payload) {
     assert(Math.abs(result.boost.value-2.900754754)<1e-6);
     assert.strictEqual(requests.length,6);
     assert(!result.error);
+    const link={},updates=[];
+    try{
+      for(const map of [95,100,120]){
+        values[11]=[map];updates.length=0;
+        const t=Date.now();
+        const out=await snapshot('127.0.0.1',server.address().port,['boost','rpm','coolant','oil','iat'],
+          {link,onSample:k=>updates.push([k,Date.now()-t])});
+        assert.strictEqual(out.boost.value,(map-100)*0.1450377377);
+        assert.deepStrictEqual(updates.map(x=>x[0]),['map','baro','boost','rpm','coolant','map','boost','oil','iat']);
+        console.log('Loopback, first Boost ms:',updates[2][1],'full sweep ms:',Date.now()-t);
+      }
+      assert.strictEqual(connections,2,'three linked sweeps use a single connection');
+    }finally{if(link.client)link.client.close();}
     console.log('PASS: read allowlist, frame encoding, size limit, ACK, fragmented frames, unsupported PID, six serial requests, conversions');
   } finally {server.close();}
   const obdRequests=[];
