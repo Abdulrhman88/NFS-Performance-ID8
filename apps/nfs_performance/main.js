@@ -35,8 +35,6 @@ function render(ctx,state) {
     const key=slot(ctx,i),c=enet.CHANNELS[key],x=18+(i%4)*394,y=62+Math.floor(i/4)*228;
     const v=state.values[key],stale=state.stale[key],p=state.peaks[key],cx=x+189,cy=y+99;
     const accent=stale?MUTED:ORANGE,center={align:'center'};
-    if(i%4)cv.line(x-8,y+12,x-8,y+205,1,TRACK);
-    if(i<4)cv.line(x+8,y+221,x+371,y+221,1,TRACK);
     cv.arc(cx,cy,94,96,-132,132,'#a8b6c4');
     cv.arc(cx,cy,75,90,-132,132,TRACK);
     cv.arc(cx,cy,84,90,-132,132,'#455566');

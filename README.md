@@ -1,6 +1,8 @@
-# NFS Performance 0.1.7 — iDrive 8 ONLY
+# NFS Performance 0.1.8 — iDrive 8 ONLY
 Experimental read-only monitor for BMW M440i / MHD ENET. Not an official BMW or MHD app.
 Source repository for MGU Store (tested offline; real car verification still required).
+
+0.1.8 changes the launcher icon and removes dividers between gauges. Telemetry is unchanged.
 
 ## Install the source (test only)
 1. Keep existing MGU Store and existing renderer sources installed. Required dependencies:
