@@ -8,14 +8,18 @@ function mark(cv,x,y,w){
     for(const path of paths) cv.fill(path.map(([a,b])=>[x+(a-325)*k,y+(b-66)*k]),'#e5edf8');
 }
 function welcome(cv){
-    cv.clear('#050910');
-    mark(cv,686,201,665);
-    const mid={align:'center',font:'bold'};
-    cv.text('PERFORMANCE',996,258,38,'#ced9e9',{font:'bold'});
-    cv.line(359,286,1250,286,3,'#2787ee');
-    cv.text('THE',544,353,43,'#ffffff',mid);
-    cv.text('ONLY',756,353,43,'#409fff',mid);
-    cv.text('OPTION',1000,353,43,'#ffffff',mid);
-    cv.text("PERFORMANCE ISN'T A CHOICE",800,406,25,'#9aa9c2',mid);
+    cv.clear('#000000');
+    mark(cv,800,192,754);
+    function word(text,y,size,width,color){
+        const opts={font:'bold',align:'center'};
+        opts.spacing=(width-cv.textWidth(text,size,opts))/(text.length-1);
+        cv.text(text,800,y,size,color,opts);
+    }
+    word('PERFORMANCE',346,76,744,'#ffffff');
+    word('THE ONLY OPTION',403,36,524,'#e5edf8');
+    for(const x of [428,1082]){
+        cv.line(x,384,x+90,384,6,'#469eff');
+        cv.line(x,397,x+90,397,6,'#185fc8');
+    }
 }
 module.exports={mark,welcome,paths};

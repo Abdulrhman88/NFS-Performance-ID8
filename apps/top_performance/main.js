@@ -4,6 +4,7 @@
  *
  * Pages (button "Next page"):
  *   engine  - RPM + boost dials, power/torque bars, speed
+ *   track   - shift lights, full-width rpm bar, speed, gear and temperatures
  *   thermal - coolant / engine oil / gearbox / ambient with 5-minute traces
  *   fuel    - "Fuel & ignition": intake air temperature, high / low pressure fuel, ignition
  *             timing, misfires per cylinder (read from the DME over UDS / OBD, see
@@ -33,7 +34,7 @@ const TwinDme = require('./kit/twin_dme');
 const { watchCondition } = require('./kit/condition');
 
 const W = 1600, H = 520;
-const PAGES = ['engine', 'thermal', 'fuel', 'chassis'];
+const PAGES = ['engine', 'track', 'thermal', 'fuel', 'chassis'];
 const { blend } = require('./blend');
 const FUEL = ['iat', 'hpfp', 'lpfp', 'timing', 'boostCtl', 'load'];   // engine unit values read fast on the Fuel & ignition page
 /** Target-vs-actual pairs on the Fuel & ignition page: read together, [target, actual] keys of config.dme. */
@@ -796,7 +797,7 @@ mgu.run({
 
         /** G20-style frame: tab bar with the page names along the top. */
         function header(cv, t) {
-            G.frame(cv, t, [settings.get('street') ? 'Street' : 'Engine', 'Thermals', 'Fuel & ignition', 'Chassis'].concat(mixOn() ? ['Fuel mix'] : []), page, [usingDemo() && { text: 'DEMO' }]);
+            G.frame(cv, t, [settings.get('street') ? 'Street' : 'Engine', 'Track', 'Thermals', 'Fuel & ignition', 'Chassis'].concat(mixOn() ? ['Fuel mix'] : []), page, [usingDemo() && { text: 'DEMO' }]);
         }
 
         /** Power in kW: { kw, calc } (calc = estimated from torque x rpm, no sport-display data). */
@@ -868,6 +869,37 @@ mgu.run({
             const cold = Math.min(engine.value('coldLimit', { diesel: 3000, petrol: 4500 }), red);
             const z = Math.round((cold + (red - cold) * G.clamp((oil - 30) / 50, 0, 1)) / 50) * 50;
             return z < red ? z : null;
+        }
+
+        function drawTrack(cv, t, d) {
+            const red = engine.redline(), max = engine.scaleMax(), cold = coldZone(d.oil, red);
+            const pk = usingDemo() ? demoPeak : peak;
+            raise(pk, 'rpm', d.rpm);
+            const width = W - 48, pitch = (width + 8) / 20;
+            for (let i = 0; i < 20; i++) {
+                const color = i < 12 ? '#28dc8a' : i < 16 ? '#ffbe30' : '#ff304f';
+                const lit = G.isNum(d.rpm) && d.rpm >= red * (0.50 + i * 0.025);
+                cv.fillRect(24 + i * pitch, G.TOP + 6, pitch - 8, 25, lit ? color : withAlpha(color, 0.21));
+            }
+            const extra = Math.min(30, Math.floor((G.pageBottom(cv) - G.BOTTOM) / 2));
+            G.segBar(cv, t, 24, G.TOP + 44, width, 222 + extra, {
+                label: 'Engine speed', value: d.rpm, unit: 'rpm', decimals: 0, smooth: false,
+                min: 0, max, step: 500, scale: { every: 1000, div: 1000 },
+                ramp: 'hot', limit: red, marks: [{ value: red, color: 'crit' }],
+                zones: cold ? [{ from: cold, to: red, color: 'warn' }] : [],
+                peak: settings.get('peaks') ? pk.rpm : null,
+            });
+            const y = G.TOP + 282 + extra, h = G.BOTTOM - y;
+            speedCard(cv, t, d, 24, y, 430, h);
+            const temp = (x, key, label, limit, color) => G.stat(cv, t, x, y, 358, h, {
+                label, value: T(d[key]), unit: tU(), decimals: 0, size: 66, color,
+                history: hist[key].map(T), zones: [{ from: T(limit), to: 999, color: 'crit' }],
+            });
+            temp(470, 'oil', 'Engine oil', settings.get('oilWarn'), 'oil');
+            temp(844, 'coolant', 'Coolant', 112, 'cold');
+            if (shown('gearbox')) temp(1218, 'gearbox', 'Gearbox oil', 120, 'accent');
+            else G.stat(cv, t, 1218, y, 358, h, { label: 'Ambient', value: T(d.ambient),
+                unit: tU(), decimals: 0, size: 66, history: hist.ambient.map(T), color: '#2fd27a' });
         }
 
         function drawEngine(cv, t, d) {
@@ -1335,22 +1367,38 @@ mgu.run({
             });
         }
 
-        let firstFrame;
+        // Start the clock on the first visible frame, never on background preload.
+        // Only an explicit launcher entry re-arms it. Camera and settings returns do not.
+        let welcomeStart = null, welcomePending = true;
+        if (ctx.app && ctx.app.on) ctx.app.on('entryPointExecute', () => {
+            welcomePending = true;
+            welcomeStart = null;
+        });
         async function render() {
             const t = ctx.theme(), d = data();
             const cv = ctx.canvas(W, H).clear(t.bg);
             if (page >= pageCount()) page = 0;
-            [drawEngine, drawThermal, drawFuel, drawChassis, drawMix][page](cv, t, d);
+            if (welcomePending && !settings.get('welcome')) welcomePending = false;
+            if (welcomePending && (ui.isVisible('MAIN') || !ctx.app)) {
+                const now = Date.now();
+                if (welcomeStart === null) welcomeStart = now;
+                if (now - welcomeStart >= 1400) welcomePending = false;
+            }
+            if (welcomePending) Brand.welcome(cv);
+            else [drawEngine, drawTrack, drawThermal, drawFuel, drawChassis, drawMix][page](cv, t, d);
             header(cv, t);
-            if(firstFrame===undefined) firstFrame=Date.now();
-            if(settings.get('welcome') && Date.now()-firstFrame<1200 && page===0) Brand.welcome(cv);
             if (!render.n) { render.n = 1; log.info('first frame drawn'); }
             await ui.image('MAIN_GFX', cv);
         }
 
-        ui.onClick('BTN_PAGE', () => { page = (page + 1) % pageCount(); return render(); });
-        ui.onClick('BTN_PREV', () => { page = (page + pageCount() - 1) % pageCount(); return render(); });
-        ctx.onTab((i) => { page = i; return render(); });
+        function selectPage(i) {
+            welcomePending = false;
+            page = i;
+            return render();
+        }
+        ui.onClick('BTN_PAGE', () => selectPage((page + 1) % pageCount()));
+        ui.onClick('BTN_PREV', () => selectPage((page + pageCount() - 1) % pageCount()));
+        ctx.onTab(selectPage);
         // every screen refresh (60 fps) with the GPU renderer; 10 fps in software (PNG frames)
         ctx.loop('MAIN', 10, render);
         settings.onChange((k) => {

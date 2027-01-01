@@ -2,7 +2,7 @@
   "id": "top_performance",
   "title": "Top performance",
   "description": "Top performance by the only option",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "vendor": "the only option",
   "loggingId": "TP01",
   "iconGlyph": "gauge",
@@ -107,6 +107,10 @@
         [
           "engine",
           "Engine"
+        ],
+        [
+          "track",
+          "Track"
         ],
         [
           "thermal",
