@@ -2,7 +2,7 @@
   "id": "top_performance",
   "title": "Top performance",
   "description": "Top performance by the only option",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "vendor": "the only option",
   "loggingId": "TP01",
   "iconGlyph": "gauge",

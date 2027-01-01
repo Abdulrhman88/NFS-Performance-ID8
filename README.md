@@ -3,7 +3,7 @@
 Use one MGU Store source, Abdulrhman88/NFS-Performance-ID8 on main. Refresh the source and install or update each dashboard separately. No need to remove either app. Both app IDs and existing settings keys are unchanged. The top-performance branch points to the same combined release for existing installations.
 
 - NFS Performance 0.1.15 — configurable gauges, BMW internal or ENET, and separate QR counters.
-- Top performance 0.1.2 — Top performance by the only option. TOP startup screen, Street, Track, Thermals, Fuel & ignition, Chassis and optional Fuel mix. Adapted from the MIT M Vitals app with owner-supplied artwork.
+- Top performance 0.1.3 — Top performance by the only option. Three-second TOP startup screen (tap a tab to skip), Street, Track, Thermals, Fuel & ignition, Chassis and optional Fuel mix. Adapted from the MIT M Vitals app with owner-supplied artwork.
 
 ## Changes and limitations
 

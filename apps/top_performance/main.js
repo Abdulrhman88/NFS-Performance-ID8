@@ -1403,7 +1403,7 @@ mgu.run({
             if (welcomePending && (ui.isVisible('MAIN') || !ctx.app)) {
                 const now = Date.now();
                 if (welcomeStart === null) welcomeStart = now;
-                if (now - welcomeStart >= 1400) welcomePending = false;
+                if (now - welcomeStart >= 3000) welcomePending = false;
             }
             if (welcomePending) Brand.welcome(cv);
             else [drawEngine, drawTrack, drawThermal, drawFuel, drawChassis, drawMix][page](cv, t, d);
