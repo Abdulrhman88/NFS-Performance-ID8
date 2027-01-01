@@ -662,8 +662,6 @@ def build(app_id, language='en', preview_only=False):
             'userLoginRequired': False, 'backgroundPriority': 200, 'someipManifest': 'manifest.json',
         },
     }
-    if spec.get('mguInternet'):
-        pkg['mguInternet'] = True
     # app.json "autostart": the platform starts the app by itself (the Store's deploy tool lists it so); its
     # impl.background runs then, without screens
     if spec.get('autostart'):
@@ -812,15 +810,13 @@ def build(app_id, language='en', preview_only=False):
     os.makedirs(os.path.join(pr, 'variantGroups', 'Common', 'images'))
     pj = json.loads(json.dumps(app_json))
     # MainApp installs the uiDescription and variantGroups for the HMI the car reports (ID7 / ID8)
-    target_hmis = spec.get('mguHmi', ['ID7', 'ID8'])
     pj['application']['uiDescriptions'] = [{'applicationFilePath': './uiDescriptions/%s/application.xml' % h,
                                             'uiDescriptionFilePath': './uiDescriptions/%s/uiDescription.json' % h, 'hmi': [h]}
-                                           for h in ('ID7', 'ID8') if h in target_hmis]
+                                           for h in ('ID7', 'ID8')]
     pj['application']['variantGroups'] = [{'stringsPath': './variantGroups/Common/texts',
-                                           'resourcesPath': './variantGroups/Common/images', 'hmi': target_hmis, 'brands': ['BMW']}]
+                                           'resourcesPath': './variantGroups/Common/images', 'hmi': ['ID7', 'ID8'], 'brands': ['BMW']}]
     json.dump(pj, open(os.path.join(pr, 'application.json'), 'w', encoding='utf-8', newline='\n'), indent=2)
     for h, x, d in (('ID7', xml, uidesc), ('ID8', xml8, uidesc8)):
-        if h not in target_hmis: continue
         os.makedirs(os.path.join(pr, 'uiDescriptions', h))
         open(os.path.join(pr, 'uiDescriptions', h, 'application.xml'), 'w', encoding='utf-8', newline='\n').write(x)
         json.dump(d, open(os.path.join(pr, 'uiDescriptions', h, 'uiDescription.json'), 'w', encoding='utf-8', newline='\n'), indent=1)

@@ -275,10 +275,11 @@ function needle(cv, t, cx, cy, r, g) {
             c.line(x + Math.sin(a) * ri, y - Math.cos(a) * ri, x + Math.sin(a) * ro, y - Math.cos(a) * ro, major ? 4 : 2, major ? t.text : t.tick);
             if (major) {
                 const val = min + i / (n * 2) * (max - min), lr = r - 52;
-                c.text(fmt(val / (g.div || 1), 0), x + Math.sin(a) * lr, y - Math.cos(a) * lr + 10, Math.max(20, r * 0.13),
+                c.text(fmt(val / (g.div || 1), g.tickDigits || 0), x + Math.sin(a) * lr, y - Math.cos(a) * lr + 10, Math.max(20, r * 0.13),
                     isNum(g.redFrom) && val >= g.redFrom ? t.crit : t.text, { align: 'center', font: 'bold' });
             }
         }
+        if (g.drawMark) g.drawMark(c,x,y-r*0.31,r*0.74);
         if (g.label) c.text(labelName(g.label), x, y + r * 0.42, 20, t.dim, Object.assign({ align: 'center' }, LABEL));
     }, cv.textScale), Math.round(cx) - S, Math.round(cy) - S);
     const f = isNum(sv) ? clamp((sv - min) / (max - min), 0, 1.02) : 0;
