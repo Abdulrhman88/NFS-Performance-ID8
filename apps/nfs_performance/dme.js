@@ -35,7 +35,7 @@ function turboPsi(kpa,ambient){
 }
 function create(ctx,link,stats){
   const note=stats?stats.note:()=>{};
-  link=link||new ReadOnlyDiag(ctx.signals,ctx.log,{liveReads:true});
+  link=link||new ReadOnlyDiag(ctx.signals,ctx.log,{liveReads:true,monitor:ctx.monitor});
   const reader=new DidReader(link,{ecu:18});
   let generation=0,timer=null,wakeAt=0;
   const ready=link.init().catch(e=>ctx.log.warn(String(e)));

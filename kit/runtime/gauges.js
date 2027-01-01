@@ -31,8 +31,8 @@
  *
  * Smooth motion: dials, bars and the g-meter glide to new values (critically damped spring,
  * evaluated every frame) instead of jumping at the rate the car sends data. Digital numbers
- * show the real value. g.smooth = false turns it off; a number sets the response (default 16:
- * ~0.3 s to settle). Apps can use smooth(key, value) for their own drawings.
+ * show the real value. g.smooth = false turns it off; a number sets the response (default 30:
+ * ~0.13 s to reach 90% at 60 fps). Apps can use smooth(key, value) for their own drawings.
  */
 const { mix, ramp, withAlpha } = require('./canvas');
 const { makeLayer, dropLayer } = require('./record');
@@ -91,19 +91,30 @@ const springs = new Map();
  */
 function smooth(key, target, w) {
     if (!isNum(target)) { springs.delete(key); return target; }
-    w = w || 16;
+    w = w || 30;
     const now = Date.now();
-    let s = springs.get(key);
-    if (!s || now - s.t > 500) { springs.set(key, { x: target, v: 0, t: now }); return target; }
-    let dt = (now - s.t) / 1000;
-    s.t = now;
-    while (dt > 0) {
-        const h = Math.min(dt, 0.008);
-        const a = w * w * (target - s.x) - 2 * w * s.v;
-        s.v += a * h; s.x += s.v * h;
-        dt -= h;
+    const s = springs.get(key);
+    if (!s || now < s.t || now - s.t > 500) {
+        springs.set(key, { x: target, v: 0, t: now });
+        return target;
     }
-    if (Math.abs(target - s.x) < 1e-6 * (Math.abs(target) + 1) && Math.abs(s.v) < 1e-4) s.x = target;
+    const delta = target - s.x;
+    // Exact critically damped step. Discard momentum away from a reversed
+    // target and bound it on approach so the pointer cannot overshoot.
+    const speed = w * delta;
+    const velocity = delta > 0 ? Math.max(0, Math.min(speed, s.v))
+                               : Math.min(0, Math.max(speed, s.v));
+    // Keep a visible intermediate position even on the 10 Hz software path.
+    const dt = Math.min(now - s.t, velocity === 0 ? 55 : 100) / 1000;
+    s.t = now;
+    const decay = Math.exp(-w * dt);
+    const offset = (velocity - speed) * dt;
+    s.x = target + (offset - delta) * decay;
+    s.v = (velocity - w * offset) * decay;
+    if (Math.abs(target - s.x) < 1e-6 * (Math.abs(target) + 1)) {
+        s.x = target;
+        s.v = 0;
+    }
     return s.x;
 }
 /**
@@ -119,7 +130,7 @@ function hold(key, value, ms) {
     holds.set(key, { v: value, t: now });
     return value;
 }
-const sm = (g, key, v) => (g.smooth === false ? v : smooth(key, v, typeof g.smooth === 'number' ? g.smooth : 16));
+const sm = (g, key, v) => (g.smooth === false ? v : smooth(key + '|' + (g.unit || ''), v, g.smooth));
 
 /* ---------------- layer cache ---------------- */
 /*
@@ -275,15 +286,16 @@ function needle(cv, t, cx, cy, r, g) {
             c.line(x + Math.sin(a) * ri, y - Math.cos(a) * ri, x + Math.sin(a) * ro, y - Math.cos(a) * ro, major ? 4 : 2, major ? t.text : t.tick);
             if (major) {
                 const val = min + i / (n * 2) * (max - min), lr = r - 52;
-                c.text(fmt(val / (g.div || 1), 0), x + Math.sin(a) * lr, y - Math.cos(a) * lr + 10, Math.max(20, r * 0.13),
+                c.text(fmt(val / (g.div || 1), g.tickDigits || 0), x + Math.sin(a) * lr, y - Math.cos(a) * lr + 10, Math.max(20, r * 0.13),
                     isNum(g.redFrom) && val >= g.redFrom ? t.crit : t.text, { align: 'center', font: 'bold' });
             }
         }
+        if (g.drawMark) g.drawMark(c,x,y-r*0.31,r*0.74);
         if (g.label) c.text(labelName(g.label), x, y + r * 0.42, 20, t.dim, Object.assign({ align: 'center' }, LABEL));
     }, cv.textScale), Math.round(cx) - S, Math.round(cy) - S);
     const f = isNum(sv) ? clamp((sv - min) / (max - min), 0, 1.02) : 0;
     const a = (A0 + f * SPAN) * Math.PI / 180, sx = Math.sin(a), cy_ = -Math.cos(a);
-    const nc = isNum(g.redFrom) && isNum(sv) && sv >= g.redFrom ? t.crit : (t.needle || t.sel || t.accent);
+    const nc = isNum(g.redFrom) && isNum(v) && v >= g.redFrom ? t.crit : (t.needle || t.sel || t.accent);
     cv.line(cx - sx * r * 0.12, cy - cy_ * r * 0.12, cx + sx * (r - 10), cy + cy_ * (r - 10), 9, withAlpha(nc, 0.25));
     cv.line(cx - sx * r * 0.12, cy - cy_ * r * 0.12, cx + sx * (r - 10), cy + cy_ * (r - 10), 5, nc);
     cv.circle(cx, cy, r * 0.09, t.track); cv.circle(cx, cy, r * 0.05, nc);
@@ -360,7 +372,7 @@ function bar(cv, t, x, y, w, h, g) {
     const bh = 22, by = y + (head ? 44 : 0), SL = 18, bw = w - SL;
     const X = (val) => x + clamp((val - min) / (max - min), 0, 1) * bw;
     slab(cv, x, x + bw, by, bh, SL, g.track ? t[g.track] || g.track : withAlpha('#d4d8de', 0.34));
-    const base = g.color ? t[g.color] || g.color : t.bar || t.accent, c = zoneColor(t, g, sv, base);
+    const base = g.color ? t[g.color] || g.color : t.bar || t.accent, c = zoneColor(t, g, v, base);
     const stops = g.ramp === 'hot' && c === base ? t.hotRamp || t.ramp : null;
     const o = g.origin == null ? min : clamp(g.origin, min, max), xo = X(o);
     const cap = 7, top = Math.round(bh * 0.42), oT = SL * (bh - top) / bh;

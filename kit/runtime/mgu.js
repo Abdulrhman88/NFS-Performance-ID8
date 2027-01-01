@@ -51,12 +51,15 @@ const RUN_TAG = Date.now().toString(36);
 // folder, as long as it can read it (the folder and the files world-readable; mode 0770 gets RESOURCE_ERROR). Up to 4
 // rotating files an image, so this stays a few hundred KB. A head unit that refuses one: the resource folder again.
 const FRAME_DIR = path.join('/tmp', 'mgu-frames-' + SPEC.id + '-' + (process.getuid ? process.getuid() : 0));
+let lastRamFailure = 0;
 let frameRam = null;                    // null: not tried yet; true: frames in FRAME_DIR; false: in the resource folder
 // drop drawn frames left by earlier runs
 try { fs.readdirSync(RHMI_RES).filter((f) => /^dyn_/.test(f)).forEach((f) => { try { fs.unlinkSync(path.join(RHMI_RES, f)); } catch (e) {} }); } catch (e) {}
 try { fs.readdirSync(FRAME_DIR).forEach((f) => { try { fs.unlinkSync(path.join(FRAME_DIR, f)); } catch (e) {} }); } catch (e) {}
 /** Write a frame's PNG (file: its name in the resource folder); returns the path to hand to the HMI. */
 function writeFrame(file, png) {
+    // A transient failure must not leave a long drive writing every frame to flash.
+    if (frameRam === false && Date.now() - lastRamFailure >= 60000) frameRam = null;
     if (frameRam !== false) {
         try {
             if (frameRam === null) {
@@ -71,7 +74,7 @@ function writeFrame(file, png) {
             frameRam = true;
             return ram;
         } catch (e) {
-            frameRam = false;
+            lastRamFailure = Date.now(); frameRam = false;
             fileLog('WARN', 'frames: not in RAM (' + (e && e.message || e) + '): written to the resource folder');
         }
     }
@@ -82,11 +85,16 @@ function writeFrame(file, png) {
 /** The HMI refused a frame: one from RAM sends the next ones to the resource folder. */
 function frameRefused(file, e) {
     if (frameRam && file.indexOf(FRAME_DIR + '/') === 0) {
-        frameRam = false;
+        lastRamFailure = Date.now(); frameRam = false;
         fileLog('WARN', 'frames: the HMI refused one from RAM (' + (e && e.message || e) + '): written to the resource folder from now on');
     }
 }
+// Drop repeated log storms. Always keep startup, shutdown and fatal reports.
+let logWindow = 0, logLines = 0;
 function fileLog(level, msg) {
+    const now = Date.now();
+    if (now < logWindow || now - logWindow >= 60000) { logWindow = now; logLines = 0; }
+    if (level !== 'FATAL' && !/^(start |exit code )/.test(msg) && ++logLines > 120) return;
     try {
         const st = fs.existsSync(LOG_FILE) ? fs.statSync(LOG_FILE) : null;
         if (st && st.size > 256 * 1024) fs.renameSync(LOG_FILE, LOG_FILE + '.1');
@@ -443,16 +451,24 @@ class Ui {
             // names reused from an earlier run of the app get rejected
             let file = path.join(RHMI_RES, 'dyn_' + RUN_TAG + '_' + name.toLowerCase() + '_' + (st.n++ % 4) + '.png');
             const t0 = Date.now(), first = !st.shown;
+            // Only throttle persistent fallback frames when the HMI refuses RAM.
+            // GPU and normal RAM rendering keep their original cadence.
+            if (frameRam === false && st.shown && t0 >= st.diskAt && t0 - st.diskAt < 250) return;
             const png = Buffer.isBuffer(frame) ? frame : frame.png();
             const t1 = Date.now();
             file = writeFrame(file, png);
+            if (frameRam === false) st.diskAt = t0;
             if (first) log.info('image ' + name + ': png written ' + (Date.now() - t0) + ' ms');
             try { await rb.createResourceHandles([file]); } catch (e) { frameRefused(file, e); throw e; }
             const handle = rb.getResourceHandle(file);
             if (first) log.info('image ' + name + ': handle ' + JSON.stringify(handle));
             await c.setValue(0, cell || 'Graphic', handle, 'Asset');
             this.timing.png += t1 - t0; this.timing.push += Date.now() - t1;       // for the loop's log line
-            if (px) { st.lastPx = Buffer.from(px); st.lastPush = Date.now(); }       // a copy: the canvas may be drawn on again
+            if (px) {
+                if (!st.lastPx || st.lastPx.length !== px.length) st.lastPx = Buffer.allocUnsafe(px.length);
+                px.copy(st.lastPx);
+                st.lastPush = Date.now();
+            }       // a copy: the canvas may be drawn on again
             if (first) { st.shown = true; log.info('image ' + name + ': shown after ' + (Date.now() - t0) + ' ms'); }
             // keep the image on screen and the one before it (the HMI may still show it while it
             // loads this one); release anything older
@@ -901,8 +917,8 @@ async function runInner(impl) {
                 // software frames allocate image and PNG buffers; Node 8 frees them lazily, which lets
                 // memory float up to the platform's limit (the app is then killed). Collect regularly.
                 if (!gpuOn() && frames % 3 === 0 && typeof global.gc === 'function') { try { global.gc(); } catch (e) { /* ignore */ } }
-                if (frames % (gpuOn() ? 600 : 100) === 0) {
-                    const n = gpuOn() ? 600 : 100, tm = ui.timing, png = Math.round(tm.png / n), push = Math.round(tm.push / n), all = (spent / n).toFixed(1);
+                if (frames % (gpuOn() ? 3600 : 600) === 0) {
+                    const n = gpuOn() ? 3600 : 600, tm = ui.timing, png = Math.round(tm.png / n), push = Math.round(tm.push / n), all = (spent / n).toFixed(1);
                     log.info('loop ' + stateName + ': ' + all + ' ms per frame in JS' + (gpuOn() ? ' (GPU renderer)' : ' (draw ' + Math.max(0, all - png - push) + ', png ' + png + ', hmi ' + push + '; asked for ' + fps + ' fps)'));
                     spent = 0; tm.png = 0; tm.push = 0;
                 }

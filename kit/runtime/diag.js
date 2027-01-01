@@ -43,9 +43,9 @@ const NRC = {
 };
 
 class Diag extends EventEmitter {
-    constructor(signals, log) {
+    constructor(signals, log, monitor) {
         super();
-        this.signals = signals; this.log = log;
+        this.signals = signals; this.log = log; this.monitor = monitor;
         this.p = null; this.available = false; this.error = null;
         this.quiet = false;           // true: don't log every request (apps that poll)
         this.busyMs = 1000;           // pause before a retry when the transport is busy (x 1, 2, 3, 4)
@@ -61,12 +61,14 @@ class Diag extends EventEmitter {
 
     /** The head unit off (nobody using it) or the car locked and left, longer than the grace: nothing is sent. */
     parked() {
+        if (this.monitor && !this.monitor.active) return true;
         const now = Date.now();
         if (this.parkedSince && now - this.parkedSince >= PARKED_GRACE_MS) return true;
         return !!this.offSince && now - this.offSince >= PARKED_GRACE_MS && (this.sleeping || now >= this.ignitionUntil);
     }
 
     _held() {
+        if (this.monitor && !this.monitor.active) return true;
         if (!this.parkedHeld++) this.log.info('diagnostics: ' + (this.offSince ? 'the head unit is off' : 'the car is locked and left') + ', nothing sent so the car can sleep');
         return true;
     }
@@ -77,22 +79,25 @@ class Diag extends EventEmitter {
     }
 
     async init() {
-        // an app's own re-reads of signals wait too
-        if (typeof this.signals.holdPolls === 'function') this.signals.holdPolls(() => this.parked());
-        watchCondition(this.signals, this.log, (n) => {
-            if (n === undefined) { this.ignitionUntil = Date.now() + INVALID_GRACE_MS; return; }
-            if (!this.stateSeen) { this.stateSeen = true; this.log.info('diagnostics: sleep guard: the car\'s state ' + n); }
-            this.ignitionUntil = n >= 7 ? Infinity : 0;
-            const p = isParked(n);
-            if (p && !this.parkedSince) this.parkedSince = Date.now();
-            else if (!p && this.parkedSince) { this.parkedSince = 0; if (!this.offSince) this._awake('the car is in use again'); }
-        }, { strict: true });
-        watchPower(this.signals, this.log, (on, raw, sleeping) => {
-            this.sleeping = sleeping;
-            this.log.info('diagnostics: sleep guard: the head unit ' + raw);
-            if (!on && !this.offSince) this.offSince = Date.now();
-            else if (on && this.offSince) { this.offSince = 0; if (!this.parkedSince) this._awake('the head unit is on again (' + raw + ')'); }
-        }, { distinguishSleep: true });
+        // Dashboard apps already subscribe through the foreground guard.
+        if (!this.monitor) {
+            // an app's own re-reads of signals wait too
+            if (typeof this.signals.holdPolls === 'function') this.signals.holdPolls(() => this.parked());
+            watchCondition(this.signals, this.log, (n) => {
+                if (n === undefined) { this.ignitionUntil = Date.now() + INVALID_GRACE_MS; return; }
+                if (!this.stateSeen) { this.stateSeen = true; this.log.info('diagnostics: sleep guard: the car\'s state ' + n); }
+                this.ignitionUntil = n >= 7 ? Infinity : 0;
+                const p = isParked(n);
+                if (p && !this.parkedSince) this.parkedSince = Date.now();
+                else if (!p && this.parkedSince) { this.parkedSince = 0; if (!this.offSince) this._awake('the car is in use again'); }
+            }, { strict: true });
+            watchPower(this.signals, this.log, (on, raw, sleeping) => {
+                this.sleeping = sleeping;
+                this.log.info('diagnostics: sleep guard: the head unit ' + raw);
+                if (!on && !this.offSince) this.offSince = Date.now();
+                else if (on && this.offSince) { this.offSince = 0; if (!this.parkedSince) this._awake('the head unit is on again (' + raw + ')'); }
+            }, { distinguishSleep: true });
+        }
         try {
             this.p = await this.signals.proxy(IFACE, INSTANCE);
             await this.signals.on(this.p, 'sendTasuResponse', (v) => this._onResponse(v), this.log);
@@ -128,7 +133,10 @@ class Diag extends EventEmitter {
         const callTimeoutMs = opts && opts.callTimeoutMs || 8000;
         const retryBaseMs = opts && opts.retryBaseMs || this.busyMs;
         if (!this.quiet) this.log.info('UDS -> ' + hex(target) + ': ' + hex(sid) + ' ' + d.map((x) => hex(x)).join(' '));
+        const epoch = this.monitor && this.monitor.generation;
+        if (this.monitor && ![0x01,0x06,0x09,0x22].includes(sid)) throw Error('Read-only monitor');
         for (let attempt = 0; ; attempt++) {
+            if (this.parked() || (this.monitor && this.monitor.generation !== epoch)) return 'PAUSED';
             const r = await this.signals.call(this.p, 'sendTasuRequest', {
                 sourceAddress: opts && opts.source || TESTER, targetAddress: target, serviceID: sid, subroutineID: 0,
                 udsDataLength: d.length, udsData: Buffer.from(d), deadlockTime: 0,

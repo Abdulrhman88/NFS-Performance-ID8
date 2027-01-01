@@ -106,6 +106,7 @@ mgu.run({
       stop('Waiting for BMW speed signal');
     }
     function stop(msg) {
+      for(let i=0;i<8;i++)gauges.smooth('nfs/'+i+'/'+slot(ctx,i),null);
       clearTimeout(drawTimer);drawTimer=null;
       if(dme)dme.stop();
       disconnect(session);
@@ -178,7 +179,13 @@ mgu.run({
       else{reset();restartAt=0;begin();}
     });
     ctx.ui.onClick('BTN_CLEAR',()=>{if(session&&current(session,'speed')!==0)return;state.peaks={};state.history={};});
-    if(ctx.ui.onVisible)ctx.ui.onVisible((name,on)=>{if(name==='MAIN'){visible=on;if(!on&&wanted)stop('Paused while hidden');else if(on)restartAt=0;}});
+    const monitor=ctx.monitor=require('./kit/monitor')(ctx);
+    visible=monitor.active;
+    monitor.onChange(on=>{
+      visible=on;
+      if(!on&&wanted)stop('Paused while inactive');
+      if(on)restartAt=0;
+    });
     if(ctx.onPanic)ctx.onPanic(on=>{blocked=on;if(on){wanted=false;stop('Stop all is active.');}});
     if(ctx.settings.onChange)ctx.settings.onChange(k=>{if(k==='host'||k==='source'||k==='boostSource'){stop('Adapter changed');reset();restartAt=0;}});
     if(ctx.onTap)ctx.onTap((x,y)=>{

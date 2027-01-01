@@ -1,4 +1,27 @@
-# NFS Performance 0.1.14 — iDrive 8 ONLY
+# iDrive 8 dashboards
+
+Use one MGU Store source, Abdulrhman88/NFS-Performance-ID8 on main. Refresh the source and install or update each dashboard separately. No need to remove either app. Both app IDs and existing settings keys are unchanged. The top-performance branch points to the same combined release for existing installations.
+
+- NFS Performance 0.1.15 — configurable gauges, BMW internal or ENET, and separate QR counters.
+- Top performance 0.1.2 — Top performance by the only option. TOP startup screen, Street, Track, Thermals, Fuel & ignition, Chassis and optional Fuel mix. Adapted from the MIT M Vitals app with owner-supplied artwork.
+
+## Changes and limitations
+
+Only the focused, visible MAIN screen should issue active diagnostic reads. Sleep, ignition shutdown, Stop all and loss of foreground pause them. Passive BMW notifications may stay subscribed. A request already dispatched may still finish. Normal operation relies on the head unit reporting visibility, power and vehicle events. Avoid concurrent diagnostic clients, especially during programming. When the vehicle condition service is missing, NFS requires a recent speed reading and TOP requires a recent running-engine RPM for diagnostic polling. The apps do not implement an interprocess lock.
+
+Smooth pointers and bars use raw samples for digital values, peaks and warnings. Sensor rates still depend on the car. Unchanged software frames are skipped, the previous pixel buffer is reused, and the local log is rate limited. GPU and RAM paths retain their cadence. If RAM frames fail, regular fallback PNG writes are limited to four per second per graphic and RAM is retried after a minute. A degraded renderer can look slower. Some resource and settings writes are still necessary.
+
+Simulated tests only. Verify while parked on the target car. Check version numbers, keep demo off for real readings, confirm the camera retains priority and readings resume when returning to each app. Do not rely on this experimental display for tuning or safety. Vehicle sleep and actual resource use require hardware verification.
+
+    python3 kit/tools/build.py --preview-only nfs_performance
+    python3 kit/tools/build.py --preview-only top_performance
+    node tests/foreground.js
+    node tests/storage.js
+    node tests/motion.js
+
+Build both previews from source before testing. MGU Store builds from apps and kit using the target SDK.
+
+## NFS Performance notes — iDrive 8 ONLY
 Experimental read-only monitor for BMW M440i / MHD ENET. Not an official BMW or MHD app.
 Source repository for MGU Store (tested offline; real car verification still required).
 
